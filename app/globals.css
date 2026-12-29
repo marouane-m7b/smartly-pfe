@@ -15,13 +15,13 @@ a {
   color: inherit;
 }
 
-.login-form {
+.stacked-form {
   display: grid;
   gap: 1rem;
   max-width: 24rem;
 }
 
-.login-form label {
+.stacked-form label {
   display: grid;
   gap: 0.3rem;
 }

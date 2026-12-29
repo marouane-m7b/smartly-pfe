@@ -1,4 +1,5 @@
 import { MongoClient } from 'mongodb'
+import { ensureContactIndexes } from '../lib/contact-indexes.mjs'
 import { hashPassword } from '../lib/passwords.mjs'
 
 const { MONGODB_URI, MONGODB_DB, DEMO_PASSWORD } = process.env
@@ -34,7 +35,7 @@ const client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 5_000 })
 try {
   const db = client.db(MONGODB_DB)
   const contactCollection = db.collection('contacts')
-  await contactCollection.createIndex({ organizationId: 1, email: 1 }, { unique: true })
+  await ensureContactIndexes(contactCollection)
   await db.collection('sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 
   for (const { id, name } of companies) {
@@ -49,7 +50,7 @@ try {
     const { organizationId, email } = contact
     await contactCollection.updateOne(
       { organizationId, email },
-      { $setOnInsert: contact },
+      { $setOnInsert: { ...contact, createdAt: new Date() } },
       { upsert: true },
     )
   }

@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { listContacts } from '../../lib/contacts'
 import { getDb } from '../../lib/db'
@@ -23,6 +24,7 @@ export default async function ContactsPage() {
       <h1>Contacts</h1>
       <p>{activeOrganization?.name}</p>
       <div className="contact-actions">
+        <Link href="/contacts/nouveau">Ajouter un contact</Link>
         {organizations.length > 1 && (
           <form action="/auth/company" method="post">
             <label>
@@ -51,7 +53,7 @@ export default async function ContactsPage() {
         </thead>
         <tbody>
           {contacts.map((contact) => (
-            <tr key={contact.email}>
+            <tr key={contact.id}>
               <td>{contact.name}</td>
               <td>{contact.email}</td>
               <td>{contact.source}</td>
