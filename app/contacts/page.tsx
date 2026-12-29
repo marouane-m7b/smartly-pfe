@@ -1,13 +1,46 @@
-const demoContacts = [
-  { name: 'Sara Alami', email: 'sara@example.test', source: 'LinkedIn' },
-  { name: 'Nadia Tazi', email: 'nadia@example.test', source: 'Site web' },
-]
+import { redirect } from 'next/navigation'
+import { listContacts } from '../../lib/contacts'
+import { getDb } from '../../lib/db'
+import { getSession } from '../../lib/session'
 
-export default function ContactsPage() {
+export default async function ContactsPage() {
+  const session = await getSession()
+  if (!session) redirect('/connexion')
+
+  const db = getDb()
+  const { organizationId } = session.membership
+  const [contacts, organizations] = await Promise.all([
+    listContacts(db, organizationId),
+    db.collection<{ _id: string; name: string }>('organizations')
+      .find({ _id: { $in: session.memberships.map((membership) => membership.organizationId) } })
+      .sort({ name: 1 })
+      .toArray(),
+  ])
+  const activeOrganization = organizations.find(({ _id }) => _id === organizationId)
+
   return (
     <main>
       <h1>Contacts</h1>
-      <p>Données de démonstration</p>
+      <p>{activeOrganization?.name}</p>
+      <div className="contact-actions">
+        {organizations.length > 1 && (
+          <form action="/auth/company" method="post">
+            <label>
+              Entreprise
+              {' '}
+              <select name="organizationId" defaultValue={organizationId}>
+                {organizations.map(({ _id, name }) => <option key={_id} value={_id}>{name}</option>)}
+              </select>
+            </label>
+            {' '}
+            <button type="submit">Changer</button>
+          </form>
+        )}
+        <form action="/auth/logout" method="post">
+          <button type="submit">Se déconnecter</button>
+        </form>
+      </div>
+      {contacts.length === 0 && <p>Aucun contact.</p>}
       <table>
         <thead>
           <tr>
@@ -17,7 +50,7 @@ export default function ContactsPage() {
           </tr>
         </thead>
         <tbody>
-          {demoContacts.map((contact) => (
+          {contacts.map((contact) => (
             <tr key={contact.email}>
               <td>{contact.name}</td>
               <td>{contact.email}</td>
