@@ -1,10 +1,10 @@
-import { MongoServerError, type Db } from 'mongodb'
+import { MongoServerError, ObjectId, type Db } from 'mongodb'
 
 export const eventSource = 'Événement ou salon'
 export const contactSources = ['LinkedIn', 'Site web', 'Recommandation', eventSource] as const
 type ContactSource = typeof contactSources[number]
 
-type ContactFields = {
+export type ContactFields = {
   name: string
   email?: string
   phone?: string
@@ -27,6 +27,10 @@ export const contactErrors = {
 }
 
 type ContactError = keyof typeof contactErrors
+
+function isDuplicateEmail(error: unknown) {
+  return error instanceof MongoServerError && error.code === 11000 && error.keyPattern?.email === 1
+}
 
 export function readContactForm(form: FormData): { fields: ContactFields } | { error: ContactError } {
   const raw = ['name', 'email', 'phone', 'source', 'event'].map((field) => form.get(field))
@@ -61,9 +65,36 @@ export async function createContact(db: Db, organizationId: string, fields: Cont
     })
     return 'created'
   } catch (error) {
-    if (error instanceof MongoServerError && error.code === 11000 && error.keyPattern?.email === 1) {
-      return 'duplicate'
-    }
+    if (isDuplicateEmail(error)) return 'duplicate'
+    throw error
+  }
+}
+
+export async function getContact(db: Db, organizationId: string, id: string) {
+  if (!ObjectId.isValid(id)) return null
+
+  return db.collection<StoredContact>('contacts').findOne<ContactFields>(
+    { _id: new ObjectId(id), organizationId },
+    { projection: { _id: 0, name: 1, email: 1, phone: 1, source: 1, event: 1 } },
+  )
+}
+
+export async function updateContact(db: Db, organizationId: string, id: string, fields: ContactFields) {
+  if (!ObjectId.isValid(id)) return 'missing'
+
+  const optionalKeys = ['email', 'phone', 'source', 'event'] as const
+  const unset = Object.fromEntries(
+    optionalKeys.filter((key) => fields[key] === undefined).map((key) => [key, ''] as const),
+  )
+
+  try {
+    const result = await db.collection<StoredContact>('contacts').updateOne(
+      { _id: new ObjectId(id), organizationId },
+      { $set: fields, $unset: unset },
+    )
+    return result.matchedCount === 1 ? 'updated' : 'missing'
+  } catch (error) {
+    if (isDuplicateEmail(error)) return 'duplicate'
     throw error
   }
 }

@@ -1,0 +1,34 @@
+import Link from 'next/link'
+import { notFound, redirect } from 'next/navigation'
+import { getContact } from '../../../../lib/contacts'
+import { getDb } from '../../../../lib/db'
+import { getSession } from '../../../../lib/session'
+import { ContactForm } from '../../contact-form'
+
+export default async function EditContactPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<{ erreur?: string }>
+}) {
+  const session = await getSession()
+  if (!session) redirect('/connexion')
+
+  const [{ id }, { erreur }] = await Promise.all([params, searchParams])
+  const contact = await getContact(getDb(), session.membership.organizationId, id)
+  if (!contact) notFound()
+
+  return (
+    <main>
+      <Link href="/contacts">Retour aux contacts</Link>
+      <h1>Modifier le contact</h1>
+      <ContactForm
+        action={`/contacts/${id}/update`}
+        submitLabel="Enregistrer les modifications"
+        error={erreur}
+        contact={contact}
+      />
+    </main>
+  )
+}

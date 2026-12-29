@@ -155,3 +155,59 @@ test('la création respecte la session, le courriel facultatif et les règles de
     { organizationId: 'entreprise-a', phone: '0600000001', event: 'Salon de test' },
   )
 })
+
+test('la modification permet de corriger un contact et préserve celui d’une autre entreprise', async (t) => {
+  const tag = randomUUID()
+  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 })
+  const contacts = client.db(process.env.MONGODB_DB).collection('contacts')
+  const ids = []
+  t.after(async () => {
+    try {
+      if (ids.length) await contacts.deleteMany({ _id: { $in: ids } })
+    } finally {
+      await client.close()
+    }
+  })
+
+  const originalName = `Contact à modifier ${tag}`
+  const updatedName = `Contact modifié ${tag}`
+  const otherName = `Contact de B ${tag}`
+  const originalEmail = `initial-${tag}@example.test`
+  const usedEmail = `utilise-${tag}@example.test`
+  const { insertedIds } = await contacts.insertMany([
+    {
+      organizationId: 'entreprise-a', name: originalName, email: originalEmail,
+      phone: '0600000001', source: 'Événement ou salon', event: 'Salon test',
+    },
+    { organizationId: 'entreprise-b', name: otherName },
+    { organizationId: 'entreprise-a', name: `Autre contact de A ${tag}`, email: usedEmail },
+  ])
+  ids.push(...Object.values(insertedIds))
+  const [idA, idB] = ids
+  const cookie = await login('salarie-a@example.test')
+  t.after(() => post('/auth/logout', {}, cookie))
+
+  const page = await request(`/contacts/${idA}/modifier`, { headers: { cookie } })
+  assert.equal(page.status, 200)
+  const html = await page.text()
+  assert.ok(html.includes(`value="${originalName}"`), 'Le nom enregistré doit préremplir le formulaire.')
+  assert.ok(html.includes(`value="${originalEmail}"`), 'L’e-mail enregistré doit préremplir le formulaire.')
+
+  const forbiddenPage = await request(`/contacts/${idB}/modifier`, { headers: { cookie } })
+  assert.equal(forbiddenPage.status, 404)
+  assert.ok(!(await forbiddenPage.text()).includes(otherName))
+  const forbiddenUpdate = await post(`/contacts/${idB}/update`, { name: updatedName }, cookie)
+  assert.equal(forbiddenUpdate.status, 404)
+  assert.equal((await contacts.findOne({ _id: idB })).name, otherName)
+
+  const duplicate = await post(`/contacts/${idA}/update`, { name: updatedName, email: usedEmail }, cookie)
+  assert.equal(duplicate.headers.get('location'), `/contacts/${idA}/modifier?erreur=duplicate`)
+  assert.equal((await contacts.findOne({ _id: idA })).name, originalName)
+
+  const updated = await post(`/contacts/${idA}/update`, { name: updatedName, source: 'Site web' }, cookie)
+  assert.equal(updated.status, 303)
+  assert.equal(updated.headers.get('location'), '/contacts')
+  const { _id, ...saved } = await contacts.findOne({ _id: idA })
+  assert.deepEqual(saved, { organizationId: 'entreprise-a', name: updatedName, source: 'Site web' })
+  await assertContacts(cookie, updatedName, originalName)
+})

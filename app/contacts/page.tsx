@@ -49,6 +49,7 @@ export default async function ContactsPage() {
             <th scope="col">Nom</th>
             <th scope="col">E-mail</th>
             <th scope="col">Source</th>
+            <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -57,6 +58,11 @@ export default async function ContactsPage() {
               <td>{contact.name}</td>
               <td>{contact.email}</td>
               <td>{contact.source}</td>
+              <td>
+                <Link href={`/contacts/${contact.id}/modifier`} aria-label={`Modifier le contact ${contact.name}`}>
+                  Modifier
+                </Link>
+              </td>
             </tr>
           ))}
         </tbody>
