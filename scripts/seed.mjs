@@ -55,6 +55,11 @@ try {
     )
   }
 
+  await contactCollection.updateMany(
+    { createdAt: { $exists: false }, _id: { $type: 'objectId' } },
+    [{ $set: { createdAt: { $toDate: '$_id' } } }],
+  )
+
   for (const { email, memberships } of users) {
     await db.collection('users').updateOne(
       { _id: email },

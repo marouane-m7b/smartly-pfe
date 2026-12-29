@@ -1,4 +1,4 @@
-import { MongoServerError, ObjectId, type Db } from 'mongodb'
+import { MongoServerError, ObjectId, type Db, type Filter } from 'mongodb'
 
 export const eventSource = 'Événement ou salon'
 export const contactSources = ['LinkedIn', 'Site web', 'Recommandation', eventSource] as const
@@ -15,6 +15,43 @@ export type ContactFields = {
 type StoredContact = ContactFields & {
   organizationId: string
   createdAt?: Date
+}
+
+type ContactSearchParams = Record<string, string | string[] | undefined>
+type ContactSearch = {
+  name: string
+  email: string
+  source: ContactSource | ''
+  date: string
+  page: number
+}
+
+function searchText(value: string | string[] | undefined, maxLength: number) {
+  return typeof value === 'string' ? value.trim().slice(0, maxLength) : ''
+}
+
+function parseCreationDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return ''
+
+  const date = new Date(value + 'T00:00:00Z')
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value) ? value : ''
+}
+
+export function readContactSearch(params: ContactSearchParams): ContactSearch {
+  const source = contactSources.find((choice) => choice === params.source) ?? ''
+  const date = typeof params.date === 'string' ? parseCreationDate(params.date) : ''
+  const page = typeof params.page === 'string' && /^\d+$/.test(params.page) ? Number(params.page) : 1
+  return {
+    name: searchText(params.name, 120),
+    email: searchText(params.email, 254),
+    source,
+    date,
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+  }
+}
+
+function containsText(value: string) {
+  return new RegExp(value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&'), 'i')
 }
 
 export const contactErrors = {
@@ -99,17 +136,38 @@ export async function updateContact(db: Db, organizationId: string, id: string, 
   }
 }
 
-export async function listContacts(db: Db, organizationId: string) {
+export async function listContacts(db: Db, organizationId: string, search = readContactSearch({})) {
   if (typeof organizationId !== 'string' || organizationId.trim() === '') {
     throw new Error('Une entreprise est requise pour lire les contacts.')
   }
 
-  const contacts = await db.collection<StoredContact>('contacts')
-    .find({ organizationId }, {
-      projection: { name: 1, email: 1, source: 1 },
-    })
+  const filter: Filter<StoredContact> = { organizationId }
+  if (search.name) filter.name = containsText(search.name)
+  if (search.email) filter.email = containsText(search.email)
+  if (search.source) filter.source = search.source
+  if (search.date) {
+    const start = new Date(search.date + 'T00:00:00Z')
+    const end = new Date(start)
+    end.setUTCDate(end.getUTCDate() + 1)
+    filter.createdAt = { $gte: start, $lt: end }
+  }
+
+  const collection = db.collection<StoredContact>('contacts')
+  const pageSize = 10
+  const total = await collection.countDocuments(filter)
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
+  const page = Math.min(search.page, pageCount)
+  const contacts = await collection
+    .find(filter, { projection: { name: 1, email: 1, source: 1 } })
     .sort({ name: 1, _id: 1 })
+    .skip((page - 1) * pageSize)
+    .limit(pageSize)
     .toArray()
 
-  return contacts.map(({ _id, name, email, source }) => ({ id: _id.toHexString(), name, email, source }))
+  return {
+    contacts: contacts.map(({ _id, name, email, source }) => ({ id: _id.toHexString(), name, email, source })),
+    total,
+    page,
+    pageCount,
+  }
 }

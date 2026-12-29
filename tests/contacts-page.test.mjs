@@ -34,11 +34,13 @@ async function login(email) {
 }
 
 async function assertContacts(cookie, expected, excluded) {
-  const response = await request('/contacts', { headers: { cookie } })
-  assert.equal(response.status, 200)
-  const body = await response.text()
-  assert.ok(body.includes(`<td>${expected}</td>`), 'Le contact de l’entreprise active doit être visible.')
-  assert.ok(!body.includes(excluded), 'Le contact de l’autre entreprise doit rester absent.')
+  const [visible, hidden] = await Promise.all([expected, excluded].map((name) =>
+    request(`/contacts?${new URLSearchParams({ name })}`, { headers: { cookie } }),
+  ))
+  assert.equal(visible.status, 200)
+  assert.equal(hidden.status, 200)
+  assert.ok((await visible.text()).includes(`<td>${expected}</td>`), 'Le contact attendu doit être visible.')
+  assert.ok(!(await hidden.text()).includes(`<td>${excluded}</td>`), 'Le contact exclu doit rester absent.')
 }
 
 test('la page des contacts redirige un visiteur vers la connexion', async () => {
@@ -210,4 +212,69 @@ test('la modification permet de corriger un contact et préserve celui d’une a
   const { _id, ...saved } = await contacts.findOne({ _id: idA })
   assert.deepEqual(saved, { organizationId: 'entreprise-a', name: updatedName, source: 'Site web' })
   await assertContacts(cookie, updatedName, originalName)
+})
+
+test('la recherche combine les filtres et pagine uniquement dans l’entreprise active', async (t) => {
+  const tag = randomUUID()
+  const prefix = `Filtre [${tag}]`
+  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 })
+  const contacts = client.db(process.env.MONGODB_DB).collection('contacts')
+  const ids = []
+  t.after(async () => {
+    try {
+      if (ids.length) await contacts.deleteMany({ _id: { $in: ids } })
+    } finally {
+      await client.close()
+    }
+  })
+
+  const fixtures = Array.from({ length: 12 }, (_, i) => ({
+    organizationId: 'entreprise-a',
+    name: `${prefix} ${String(i).padStart(2, '0')}`,
+    email: `${tag}-${i}@example.test`,
+    source: 'LinkedIn',
+    createdAt: new Date(i === 0 ? '2026-12-29T00:00:00Z' : '2026-12-29T23:59:59Z'),
+  }))
+  const sample = fixtures[0]
+  const exclusions = [
+    { ...sample, organizationId: 'entreprise-b', name: `${prefix} autre entreprise` },
+    { ...sample, name: `${prefix} autre source`, email: `${tag}-source@example.test`, source: 'Site web' },
+    { ...sample, name: `${prefix} autre date`, email: `${tag}-date@example.test`, createdAt: new Date('2026-12-30T00:00:00Z') },
+    { ...sample, name: `${prefix} autre adresse`, email: `${tag}@example.org` },
+    { ...sample, name: `Autre nom ${tag}`, email: `${tag}-nom@example.test` },
+  ]
+  const { insertedIds } = await contacts.insertMany([...fixtures, ...exclusions])
+  ids.push(...Object.values(insertedIds))
+  const cookie = await login('salarie-a@example.test')
+  t.after(() => post('/auth/logout', {}, cookie))
+
+  const query = new URLSearchParams({
+    name: prefix.toLowerCase(),
+    email: '@EXAMPLE.TEST',
+    source: 'LinkedIn',
+    date: '2026-12-29',
+    organizationId: 'entreprise-b',
+  })
+  const first = await request(`/contacts?${query}`, { headers: { cookie } })
+  assert.equal(first.status, 200)
+  const firstPage = await first.text()
+  assert.ok(firstPage.includes('12 contacts'))
+  assert.ok(firstPage.includes('Page 1 sur 2'))
+  assert.ok(firstPage.includes(`<td>${fixtures[0].name}</td>`))
+  assert.ok(firstPage.includes(`<td>${fixtures[9].name}</td>`))
+  assert.ok(!firstPage.includes(`<td>${fixtures[10].name}</td>`))
+  const next = firstPage.match(/href="([^"]+)">Suivante<\/a>/)?.[1]
+  assert.ok(next, 'La page suivante doit être accessible depuis le lien.')
+
+  const second = await request(next.replaceAll('&amp;', '&'), { headers: { cookie } })
+  assert.equal(second.status, 200)
+  const secondPage = await second.text()
+  assert.ok(secondPage.includes('Page 2 sur 2'))
+  assert.ok(secondPage.includes(`<td>${fixtures[10].name}</td>`))
+  assert.ok(secondPage.includes(`<td>${fixtures[11].name}</td>`))
+  assert.ok(!secondPage.includes(`<td>${fixtures[0].name}</td>`))
+  for (const { name } of exclusions) {
+    assert.ok(!firstPage.includes(`<td>${name}</td>`))
+    assert.ok(!secondPage.includes(`<td>${name}</td>`))
+  }
 })

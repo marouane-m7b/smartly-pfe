@@ -30,8 +30,8 @@ test('la lecture retourne uniquement les contacts de l’entreprise demandée', 
   await ensureContactIndexes(contacts)
   await ensureContactIndexes(contacts)
 
-  assert.deepEqual(await listContacts(db, 'entreprise-a'), [{ ...sara, id: insertedIds[0].toHexString() }])
-  assert.deepEqual(await listContacts(db, 'entreprise-b'), [{ ...nadia, id: insertedIds[1].toHexString() }])
-  assert.deepEqual(await listContacts(db, 'inconnue'), [])
+  assert.deepEqual((await listContacts(db, 'entreprise-a')).contacts, [{ ...sara, id: insertedIds[0].toHexString() }])
+  assert.deepEqual((await listContacts(db, 'entreprise-b')).contacts, [{ ...nadia, id: insertedIds[1].toHexString() }])
+  assert.deepEqual(await listContacts(db, 'inconnue'), { contacts: [], total: 0, page: 1, pageCount: 1 })
   await assert.rejects(listContacts(db, ''), /Une entreprise est requise/)
 })

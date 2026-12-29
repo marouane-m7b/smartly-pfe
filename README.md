@@ -13,6 +13,7 @@ npm run dev -- --hostname 127.0.0.1 --port 3210
 
 Après avoir initialisé MongoDB, ouvrir [la page de connexion](http://127.0.0.1:3210/connexion).
 Dans la liste des contacts, sélectionner **Ajouter un contact** ou **Modifier** pour ouvrir le formulaire correspondant.
+Les filtres de la liste peuvent être combinés. La date de création correspond à la journée en UTC et la liste affiche dix contacts par page.
 
 ## MongoDB en local
 
