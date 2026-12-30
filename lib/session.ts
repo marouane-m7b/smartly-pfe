@@ -77,6 +77,13 @@ export async function getSession() {
   return { id: session._id, userId: session.userId, membership, memberships: user.memberships }
 }
 
+export async function listMemberOrganizations(memberships: Membership[]) {
+  return getDb().collection<{ _id: string; name: string }>('organizations')
+    .find({ _id: { $in: memberships.map(({ organizationId }) => organizationId) } })
+    .sort({ name: 1 })
+    .toArray()
+}
+
 export async function selectOrganization(organizationId: string) {
   const session = await getSession()
   if (!session?.memberships.some((membership) => membership.organizationId === organizationId)) return false

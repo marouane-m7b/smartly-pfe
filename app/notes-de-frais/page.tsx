@@ -6,34 +6,63 @@ import {
   formatExpenseAmount,
   formatExpenseDate,
   isExpenseEditable,
+  listOrganizationExpenses,
   listOwnExpenses,
-  listSubmittedExpenses,
 } from '../../lib/expenses'
-import { getSession } from '../../lib/session'
+import { getSession, listMemberOrganizations } from '../../lib/session'
+import { OrganizationSwitcher } from '../organization-switcher'
 import { WorkspaceNav } from '../workspace-nav'
 
-export default async function ExpensesPage() {
+const headings = {
+  salarie: 'Mes notes de frais',
+  dirigeant: 'Notes à traiter',
+  comptable: 'Notes à comptabiliser',
+}
+
+const emptyMessages = {
+  salarie: 'Aucune note de frais.',
+  dirigeant: 'Aucune note soumise.',
+  comptable: 'Aucune note approuvée à comptabiliser.',
+}
+
+export default async function ExpensesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ succes?: string }>
+}) {
   const session = await getSession()
   if (!session) redirect('/connexion')
   const { organizationId, role } = session.membership
-  if (role === 'comptable') redirect('/contacts')
 
   const isEmployee = role === 'salarie'
+  const isAccountant = role === 'comptable'
   const db = getDb()
-  const expenses = isEmployee
-    ? await listOwnExpenses(db, { organizationId, ownerId: session.userId })
-    : await listSubmittedExpenses(db, organizationId)
+  const [expenses, organizations, { succes }] = await Promise.all([
+    isEmployee
+      ? listOwnExpenses(db, { organizationId, ownerId: session.userId })
+      : listOrganizationExpenses(db, organizationId, isAccountant ? 'approuvee' : 'soumise'),
+    isAccountant ? listMemberOrganizations(session.memberships) : [],
+    searchParams,
+  ])
+  const companyName = organizations.find(({ _id }) => _id === organizationId)?.name
 
   return (
     <main>
       <WorkspaceNav section="expenses" role={role} />
-      <h1>{isEmployee ? 'Mes notes de frais' : 'Notes à traiter'}</h1>
+      <h1>{headings[role]}</h1>
       {isEmployee && (
         <div className="contact-actions">
           <Link href="/notes-de-frais/nouvelle">Ajouter une note de frais</Link>
         </div>
       )}
-      {expenses.length === 0 ? <p>{isEmployee ? 'Aucune note de frais.' : 'Aucune note soumise.'}</p> : (
+      {isAccountant && (
+        <div className="contact-actions">
+          {companyName && <strong>{companyName}</strong>}
+          <OrganizationSwitcher organizations={organizations} activeId={organizationId} returnTo="/notes-de-frais" />
+        </div>
+      )}
+      {isAccountant && succes === 'comptabilisee' && <p role="status">La note a été comptabilisée.</p>}
+      {expenses.length === 0 ? <p>{emptyMessages[role]}</p> : (
         <table>
           <thead>
             <tr>
@@ -70,6 +99,12 @@ export default async function ExpensesPage() {
                         </form>
                       )}
                     </div>
+                  ) : isAccountant ? (
+                    <form action={`/notes-de-frais/${expense._id.toHexString()}/comptabiliser`} method="post">
+                      <button type="submit" aria-label={`Comptabiliser la note ${expense.description}`}>
+                        Comptabiliser
+                      </button>
+                    </form>
                   ) : (
                     <Link href={`/notes-de-frais/${expense._id.toHexString()}/examiner`}>Examiner</Link>
                   )}

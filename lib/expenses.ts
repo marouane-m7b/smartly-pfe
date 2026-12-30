@@ -16,6 +16,7 @@ export const expenseStatuses = {
   soumise: 'Soumise',
   approuvee: 'Approuvée',
   refusee: 'Refusée',
+  comptabilisee: 'Comptabilisée',
 }
 
 export type ExpenseFields = {
@@ -37,6 +38,8 @@ type StoredExpense = ExpenseFields & ExpenseOwner & {
   revision?: number
   reviewedAt?: Date
   refusalReason?: string
+  accountedAt?: Date
+  accountedBy?: string
 }
 
 const amountFormat = new Intl.NumberFormat('fr-MA', { style: 'currency', currency: 'MAD', currencyDisplay: 'code' })
@@ -153,17 +156,22 @@ export async function submitExpense(db: Db, owner: ExpenseOwner, id: string) {
   return existing ? 'invalidStatus' : 'missing'
 }
 
-export async function listSubmittedExpenses(db: Db, organizationId: string) {
+export async function listOrganizationExpenses(
+  db: Db,
+  organizationId: string,
+  status: 'soumise' | 'approuvee',
+) {
+  const sortField = status === 'soumise' ? 'submittedAt' : 'reviewedAt'
   return db.collection<StoredExpense>('expenses')
-    .find({ organizationId, status: 'soumise' })
-    .sort({ submittedAt: 1, _id: 1 })
+    .find({ organizationId, status })
+    .sort({ [sortField]: 1, _id: 1 })
     .toArray()
 }
 
 export async function getExpenseForReview(db: Db, organizationId: string, id: string) {
   if (!ObjectId.isValid(id)) return null
   return db.collection<StoredExpense>('expenses').findOne({
-    _id: new ObjectId(id), organizationId, status: { $in: ['soumise', 'approuvee', 'refusee'] },
+    _id: new ObjectId(id), organizationId, status: { $in: ['soumise', 'approuvee', 'refusee', 'comptabilisee'] },
   })
 }
 
@@ -187,4 +195,19 @@ export async function reviewExpense(
 
   const expense = await getExpenseForReview(db, organizationId, id)
   return expense ? 'conflict' : 'missing'
+}
+
+export async function accountExpense(db: Db, organizationId: string, accountantId: string, id: string) {
+  if (!ObjectId.isValid(id)) return 'missing'
+
+  const collection = db.collection<StoredExpense>('expenses')
+  const scope = { _id: new ObjectId(id), organizationId }
+  const result = await collection.updateOne(
+    { ...scope, status: 'approuvee' },
+    { $set: { status: 'comptabilisee', accountedAt: new Date(), accountedBy: accountantId } },
+  )
+  if (result.modifiedCount === 1) return 'accounted'
+
+  const accounted = await collection.findOne({ ...scope, status: 'comptabilisee' }, { projection: { _id: 1 } })
+  return accounted ? 'alreadyAccounted' : 'missing'
 }

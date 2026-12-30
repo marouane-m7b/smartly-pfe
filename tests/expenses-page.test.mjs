@@ -62,7 +62,7 @@ test('la création de notes exige une session de salarié et valide le brouillon
   for (const email of ['dirigeant-a@example.test', 'comptable@example.test']) {
     const cookie = await login(t, email)
     const page = await request('/contacts', { headers: { cookie } })
-    assert.equal((await page.text()).includes('href="/notes-de-frais"'), email === 'dirigeant-a@example.test')
+    assert.ok((await page.text()).includes('href="/notes-de-frais"'))
     assert.equal((await post(createPath, draft, cookie)).status, 403)
   }
 
@@ -321,4 +321,76 @@ test('le refus exige un motif et la correction permet de soumettre un nouveau br
   assert.equal(corrected.revision, 1)
   assert.equal((await post(expense.path + '/soumettre', {}, employee)).status, 303)
   assert.equal((await expense.read()).status, 'soumise')
+})
+
+test('le comptable traite uniquement les notes approuvées de l’entreprise active', async (t) => {
+  const tag = randomUUID()
+  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 })
+  const expenses = client.db(process.env.MONGODB_DB).collection('expenses')
+  const approvedA = `Approuvée A ${tag}`
+  const approvedB = `Approuvée B ${tag}`
+  const pendingA = `En attente A ${tag}`
+  const descriptions = [approvedA, approvedB, pendingA]
+  t.after(async () => {
+    try {
+      await expenses.deleteMany({ description: { $in: descriptions } })
+    } finally {
+      await client.close()
+    }
+  })
+
+  const shared = { date: new Date(draft.date), amountInCents: 1999, category: draft.category, createdAt: new Date() }
+  const { insertedIds } = await expenses.insertMany([
+    { ...shared, organizationId: 'entreprise-a', ownerId: employeeA, description: approvedA, status: 'approuvee',
+      reviewedAt: new Date() },
+    { ...shared, organizationId: 'entreprise-b', ownerId: employeeB, description: approvedB, status: 'approuvee',
+      reviewedAt: new Date() },
+    { ...shared, organizationId: 'entreprise-a', ownerId: employeeA, description: pendingA, status: 'soumise' },
+  ])
+  const accountPath = (id) => `/notes-de-frais/${id}/comptabiliser`
+  const accountant = await login(t, 'comptable@example.test')
+  const manager = await login(t, 'dirigeant-a@example.test')
+  const employee = await login(t, employeeA)
+
+  const first = await request('/notes-de-frais', { headers: { cookie: accountant } })
+  assert.equal(first.status, 200)
+  const firstHtml = await first.text()
+  assert.ok(firstHtml.includes('<h1>Notes à comptabiliser</h1>'))
+  assert.ok(firstHtml.includes(approvedA))
+  assert.ok(!firstHtml.includes(approvedB))
+  assert.ok(!firstHtml.includes(pendingA))
+  assert.ok(firstHtml.includes('name="returnTo"'))
+  assert.ok(firstHtml.includes(`action="${accountPath(insertedIds[0])}"`))
+  assert.equal((await post(accountPath(insertedIds[0]), {}, manager)).status, 403)
+  assert.equal((await post(accountPath(insertedIds[0]), {}, employee)).status, 403)
+  assert.equal((await post(accountPath(insertedIds[1]), {}, accountant)).status, 404)
+  assert.equal((await post(accountPath(insertedIds[2]), {}, accountant)).status, 404)
+  assert.equal((await expenses.findOne({ _id: insertedIds[2] })).status, 'soumise')
+
+  const accounted = await post(accountPath(insertedIds[0]), {}, accountant)
+  assert.equal(accounted.status, 303)
+  const redirectTo = accounted.headers.get('location')
+  assert.equal(redirectTo, '/notes-de-frais?succes=comptabilisee')
+  const queue = await request(redirectTo, { headers: { cookie: accountant } })
+  const queueHtml = await queue.text()
+  assert.ok(queueHtml.includes('La note a été comptabilisée.'))
+  assert.ok(!queueHtml.includes(approvedA))
+  const saved = await expenses.findOne({ _id: insertedIds[0] })
+  assert.equal(saved.status, 'comptabilisee')
+  assert.equal(saved.accountedBy, 'comptable@example.test')
+  assert.ok(saved.accountedAt instanceof Date)
+  assert.equal(saved.amountInCents, 1999)
+  assert.equal((await post(accountPath(insertedIds[0]), {}, accountant)).status, 409)
+  const employeePage = await request('/notes-de-frais', { headers: { cookie: employee } })
+  assert.ok((await employeePage.text()).includes('<td>Comptabilisée</td>'))
+
+  const changed = await post('/auth/company', { organizationId: 'entreprise-b', returnTo: '/notes-de-frais' }, accountant)
+  assert.equal(changed.status, 303)
+  assert.equal(changed.headers.get('location'), '/notes-de-frais')
+  const second = await request('/notes-de-frais', { headers: { cookie: accountant } })
+  const secondHtml = await second.text()
+  assert.ok(secondHtml.includes(approvedB))
+  assert.ok(!secondHtml.includes(approvedA))
+  assert.equal((await post(accountPath(insertedIds[0]), {}, accountant)).status, 404)
+  assert.equal((await post(accountPath(insertedIds[1]), {}, accountant)).status, 303)
 })

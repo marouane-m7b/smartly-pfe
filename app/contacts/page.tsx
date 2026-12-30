@@ -2,7 +2,8 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { contactSources, listContacts, readContactSearch } from '../../lib/contacts'
 import { getDb } from '../../lib/db'
-import { getSession } from '../../lib/session'
+import { getSession, listMemberOrganizations } from '../../lib/session'
+import { OrganizationSwitcher } from '../organization-switcher'
 import { WorkspaceNav } from '../workspace-nav'
 
 export default async function ContactsPage({
@@ -18,10 +19,7 @@ export default async function ContactsPage({
   const search = readContactSearch(await searchParams)
   const [{ contacts, total, page, pageCount }, organizations] = await Promise.all([
     listContacts(db, organizationId, search),
-    db.collection<{ _id: string; name: string }>('organizations')
-      .find({ _id: { $in: session.memberships.map((membership) => membership.organizationId) } })
-      .sort({ name: 1 })
-      .toArray(),
+    listMemberOrganizations(session.memberships),
   ])
   const activeOrganization = organizations.find(({ _id }) => _id === organizationId)
   const hasFilters = Boolean(search.name || search.email || search.source || search.date)
@@ -41,19 +39,7 @@ export default async function ContactsPage({
       <p>{activeOrganization?.name}</p>
       <div className="contact-actions">
         <Link href="/contacts/nouveau">Ajouter un contact</Link>
-        {organizations.length > 1 && (
-          <form action="/auth/company" method="post">
-            <label>
-              Entreprise
-              {' '}
-              <select name="organizationId" defaultValue={organizationId}>
-                {organizations.map(({ _id, name }) => <option key={_id} value={_id}>{name}</option>)}
-              </select>
-            </label>
-            {' '}
-            <button type="submit">Changer</button>
-          </form>
-        )}
+        <OrganizationSwitcher organizations={organizations} activeId={organizationId} />
       </div>
       <form key={pageHref(1)} className="contact-filters" action="/contacts" method="get">
         <label>

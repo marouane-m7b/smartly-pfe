@@ -10,5 +10,6 @@ export async function POST(request: NextRequest) {
   if (typeof organizationId !== 'string') return new Response(null, { status: 400 })
   if (!(await selectOrganization(organizationId))) return new Response(null, { status: 403 })
 
-  return redirectAfterPost('/contacts')
+  const returnTo = form?.get('returnTo') === '/notes-de-frais' ? '/notes-de-frais' : '/contacts'
+  return redirectAfterPost(returnTo)
 }
