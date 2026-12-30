@@ -18,6 +18,7 @@ La barre de navigation permet à un salarié de passer de **Contacts** à **Mes 
 Cliquer sur **Soumettre** dans la liste des brouillons pour transmettre une note. Elle apparaît ensuite dans **Notes à traiter** pour le dirigeant de l’entreprise.
 Le dirigeant peut examiner la note, l’approuver ou la refuser en indiquant un motif. Si le salarié a modifié la note depuis son ouverture, la page demande au dirigeant de relire les données à jour. Une note refusée redevient un brouillon lorsque le salarié la corrige.
 Le comptable ouvre **Notes à comptabiliser**, choisit l’entreprise et clique sur **Comptabiliser** pour enregistrer une note approuvée.
+Chaque note reçoit à sa création une référence telle que `NDF-0001`, propre à son entreprise. Relancer le script d’initialisation après la mise à jour pour attribuer une référence aux notes existantes.
 
 ## MongoDB en local
 
@@ -56,7 +57,7 @@ Une fois le serveur de développement lancé et les données initialisées,
 exécuter les tests dans un autre terminal.
 
 ```sh
-node --env-file=.env.local --test tests/contacts-store.test.mjs tests/contacts-page.test.mjs tests/expenses-page.test.mjs
+node --env-file=.env.local --test "tests/*.test.mjs"
 ```
 
 Exécuter `npm run build` pour vérifier la compilation de production.

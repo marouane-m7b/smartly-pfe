@@ -32,6 +32,7 @@ export default async function ReviewExpensePage({
       <h1>Examiner la note de frais</h1>
       {message && <p role="alert">{message}</p>}
       <dl>
+        {expense.reference && <><dt>Référence</dt><dd>{expense.reference}</dd></>}
         <dt>Salarié</dt><dd>{expense.ownerId}</dd>
         <dt>Date</dt><dd>{formatExpenseDate(expense.date)}</dd>
         <dt>Montant</dt><dd>{formatExpenseAmount(expense.amountInCents)}</dd>

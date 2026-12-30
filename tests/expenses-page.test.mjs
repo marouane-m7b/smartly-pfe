@@ -394,3 +394,53 @@ test('le comptable traite uniquement les notes approuvées de l’entreprise act
   assert.equal((await post(accountPath(insertedIds[0]), {}, accountant)).status, 404)
   assert.equal((await post(accountPath(insertedIds[1]), {}, accountant)).status, 303)
 })
+
+test('50 créations simultanées reçoivent des références distinctes dans leur entreprise', async (t) => {
+  const tag = randomUUID()
+  const organizations = [`ref-a-${tag}`, `ref-b-${tag}`]
+  const emails = [`ref-a-${tag}@example.test`, `ref-b-${tag}@example.test`]
+  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 })
+  const db = client.db(process.env.MONGODB_DB)
+  const expenses = db.collection('expenses')
+  const users = db.collection('users')
+  t.after(async () => {
+    try {
+      await expenses.deleteMany({ organizationId: { $in: organizations } })
+      await db.collection('expenseCounters').deleteMany({ _id: { $in: organizations } })
+      await users.deleteMany({ _id: { $in: emails } })
+    } finally {
+      await client.close()
+    }
+  })
+
+  const seededUser = await users.findOne({ _id: employeeA })
+  assert.ok(seededUser, 'Initialisez les comptes de démonstration avant les tests.')
+  await users.insertMany(emails.map((email, index) => ({
+    _id: email,
+    passwordHash: seededUser.passwordHash,
+    memberships: [{ organizationId: organizations[index], role: 'salarie' }],
+  })))
+
+  const cookieA = await login(t, emails[0])
+  const cookieB = await login(t, emails[1])
+  const responses = await Promise.all([
+    ...Array.from({ length: 50 }, (_, index) => post(createPath, { ...draft, description: `Lot ${index}` }, cookieA)),
+    post(createPath, draft, cookieB),
+  ])
+  assert.deepEqual(responses.map(({ status }) => status), Array(51).fill(303))
+  assert.ok(responses.every((response) => response.headers.get('location') === '/notes-de-frais'))
+
+  const saved = await expenses.find({ organizationId: organizations[0] }).toArray()
+  const references = saved.map(({ reference }) => reference).sort()
+  assert.deepEqual(
+    references,
+    Array.from({ length: 50 }, (_, index) => `NDF-${String(index + 1).padStart(4, '0')}`),
+  )
+  assert.equal(await expenses.countDocuments({ organizationId: organizations[1], reference: 'NDF-0001' }), 1)
+  await assert.rejects(
+    expenses.insertOne({ organizationId: organizations[0], reference: 'NDF-0001' }),
+    { code: 11000 },
+  )
+  const page = await request('/notes-de-frais', { headers: { cookie: cookieA } })
+  assert.match(await page.text(), /<td>NDF-0050<\/td>/)
+})

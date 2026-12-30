@@ -66,6 +66,7 @@ export default async function ExpensesPage({
         <table>
           <thead>
             <tr>
+              <th scope="col">Référence</th>
               <th scope="col">Date</th>
               <th scope="col">Montant</th>
               <th scope="col">Catégorie</th>
@@ -78,6 +79,7 @@ export default async function ExpensesPage({
           <tbody>
             {expenses.map((expense) => (
               <tr key={expense._id.toHexString()}>
+                <td>{expense.reference ?? '—'}</td>
                 <td>{formatExpenseDate(expense.date)}</td>
                 <td>{formatExpenseAmount(expense.amountInCents)}</td>
                 <td>{expense.category}</td>

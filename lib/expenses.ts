@@ -1,4 +1,5 @@
 import { ObjectId, type Db } from 'mongodb'
+import { reserveExpenseReference } from './expense-references.mjs'
 
 export const expenseCategories = ['Transport', 'Repas', 'Hébergement', 'Fournitures', 'Autre'] as const
 
@@ -34,6 +35,7 @@ type ExpenseOwner = {
 type StoredExpense = ExpenseFields & ExpenseOwner & {
   status: keyof typeof expenseStatuses
   createdAt: Date
+  reference?: string
   submittedAt?: Date
   revision?: number
   reviewedAt?: Date
@@ -95,9 +97,11 @@ export function readExpenseForm(form: FormData): { fields: ExpenseFields } | { e
 }
 
 export async function createExpenseDraft(db: Db, owner: ExpenseOwner, fields: ExpenseFields) {
+  const reference = await reserveExpenseReference(db, owner.organizationId)
   await db.collection<StoredExpense>('expenses').insertOne({
     ...fields,
     ...owner,
+    reference,
     status: 'brouillon',
     createdAt: new Date(),
     revision: 0,

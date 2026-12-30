@@ -44,3 +44,9 @@ Le salarié peut corriger une note soumise pendant que le dirigeant l’examine.
 J’ai choisi un contrôle de concurrence optimiste pour laisser le salarié corriger la note pendant l’examen. Chaque modification incrémente `revision`. Le formulaire du dirigeant transmet la révision affichée, et MongoDB vérifie l’entreprise, le statut `soumise` et cette révision dans la même opération atomique qui enregistre la décision. Si la révision a changé, le dirigeant revoit les données à jour avant de décider. [Code de la validation](lib/expenses.ts#L172)
 
 Le test HTTP ouvre une note à 10,00 MAD, la modifie à 19,99 MAD avec le compte salarié, puis tente de l’approuver depuis le premier formulaire. La note reste soumise. Le test relit le nouveau montant et confirme que la décision est acceptée après cette nouvelle lecture. [Test de concurrence](tests/expenses-page.test.mjs#L247)
+
+## Attribution des références de notes de frais
+
+J’ai choisi un compteur par entreprise. MongoDB l’incrémente avec `$inc` et renvoie le numéro réservé dans la même opération atomique. Lire le dernier numéro puis calculer le suivant pourrait donner la même référence à deux créations simultanées. Un index unique sur `(organizationId, reference)` protège aussi l’écriture.
+
+Si l’insertion échoue après la réservation, la séquence peut avoir un trou. J’ai accepté ce compromis pour garantir l’unicité sans transaction entre le compteur et la note. Le test HTTP a créé 50 notes en parallèle dans une entreprise et vérifié leurs 50 références distinctes. Une seconde entreprise a obtenu sa propre référence `NDF-0001`. [Code de l’attribution](lib/expense-references.mjs) · [Tests](tests/expenses-page.test.mjs)
