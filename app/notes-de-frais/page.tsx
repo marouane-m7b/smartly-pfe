@@ -1,12 +1,16 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getDb } from '../../lib/db'
-import { listOwnExpenses, listSubmittedExpenses } from '../../lib/expenses'
+import {
+  expenseStatuses,
+  formatExpenseAmount,
+  formatExpenseDate,
+  isExpenseEditable,
+  listOwnExpenses,
+  listSubmittedExpenses,
+} from '../../lib/expenses'
 import { getSession } from '../../lib/session'
 import { WorkspaceNav } from '../workspace-nav'
-
-const amountFormat = new Intl.NumberFormat('fr-MA', { style: 'currency', currency: 'MAD', currencyDisplay: 'code' })
-const dateFormat = new Intl.DateTimeFormat('fr-MA', { dateStyle: 'short', timeZone: 'UTC' })
 
 export default async function ExpensesPage() {
   const session = await getSession()
@@ -38,25 +42,37 @@ export default async function ExpensesPage() {
               <th scope="col">Catégorie</th>
               <th scope="col">Description</th>
               <th scope="col">Statut</th>
-              <th scope="col">{isEmployee ? 'Actions' : 'Salarié'}</th>
+              {!isEmployee && <th scope="col">Salarié</th>}
+              <th scope="col">Actions</th>
             </tr>
           </thead>
           <tbody>
             {expenses.map((expense) => (
               <tr key={expense._id.toHexString()}>
-                <td>{dateFormat.format(expense.date)}</td>
-                <td>{amountFormat.format(expense.amountInCents / 100)}</td>
+                <td>{formatExpenseDate(expense.date)}</td>
+                <td>{formatExpenseAmount(expense.amountInCents)}</td>
                 <td>{expense.category}</td>
                 <td>{expense.description}</td>
-                <td>{expense.status === 'brouillon' ? 'Brouillon' : 'Soumise'}</td>
                 <td>
-                  {isEmployee
-                    ? expense.status === 'brouillon' && (
+                  {expenseStatuses[expense.status]}
+                  {expense.refusalReason && <div>{expense.refusalReason}</div>}
+                </td>
+                {!isEmployee && <td>{expense.ownerId}</td>}
+                <td>
+                  {isEmployee ? (
+                    <div className="expense-actions">
+                      {isExpenseEditable(expense.status) && (
+                        <Link href={`/notes-de-frais/${expense._id.toHexString()}/modifier`}>Modifier</Link>
+                      )}
+                      {expense.status === 'brouillon' && (
                         <form action={`/notes-de-frais/${expense._id.toHexString()}/soumettre`} method="post">
                           <button type="submit" aria-label={`Soumettre la note ${expense.description}`}>Soumettre</button>
                         </form>
-                      )
-                    : expense.ownerId}
+                      )}
+                    </div>
+                  ) : (
+                    <Link href={`/notes-de-frais/${expense._id.toHexString()}/examiner`}>Examiner</Link>
+                  )}
                 </td>
               </tr>
             ))}

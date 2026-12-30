@@ -209,3 +209,116 @@ test('seul le propriétaire soumet son brouillon et seul son dirigeant le voit',
   assert.ok(visibleToB.includes(otherDescription))
   assert.ok(!visibleToB.includes(ownDescription))
 })
+
+async function submittedExpense(t) {
+  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 })
+  const collection = client.db(process.env.MONGODB_DB).collection('expenses')
+  const description = `Note à examiner ${randomUUID()}`
+  t.after(async () => {
+    try {
+      await collection.deleteOne({ description })
+    } finally {
+      await client.close()
+    }
+  })
+
+  const { insertedId } = await collection.insertOne({
+    organizationId: 'entreprise-a',
+    ownerId: employeeA,
+    date: new Date(draft.date),
+    amountInCents: 1000,
+    category: draft.category,
+    description,
+    status: 'soumise',
+    createdAt: new Date(),
+    submittedAt: new Date(),
+  })
+  const path = `/notes-de-frais/${insertedId}`
+  return { path, read: () => collection.findOne({ _id: insertedId }) }
+}
+
+function revisionFromHtml(html) {
+  const input = html.match(/<input[^>]*name="revision"[^>]*>/)?.[0]
+  const revision = input?.match(/value="(\d+)"/)?.[1]
+  assert.ok(revision, 'La version affichée doit être envoyée avec le formulaire.')
+  return revision
+}
+
+test('le dirigeant doit relire le montant si le salarié modifie une note déjà ouverte', async (t) => {
+  const expense = await submittedExpense(t)
+  const employee = await login(t, employeeA)
+  const employeeFromB = await login(t, employeeB)
+  const manager = await login(t, 'dirigeant-a@example.test')
+  const managerB = await login(t, 'dirigeant-b@example.test')
+  const reviewPath = expense.path + '/examiner'
+
+  const firstReview = await request(reviewPath, { headers: { cookie: manager } })
+  assert.equal(firstReview.status, 200)
+  const firstHtml = await firstReview.text()
+  assert.match(firstHtml, /10,00\s+MAD/)
+  const oldRevision = revisionFromHtml(firstHtml)
+  assert.equal(oldRevision, '0')
+  assert.equal((await request(reviewPath, { headers: { cookie: managerB } })).status, 404)
+  assert.equal((await post(expense.path + '/decider', { revision: oldRevision, decision: 'approve' }, managerB)).status, 404)
+  assert.equal((await post(expense.path + '/decider', { revision: oldRevision, decision: 'approve' }, employee)).status, 403)
+  assert.equal((await request(expense.path + '/modifier', { headers: { cookie: employeeFromB } })).status, 404)
+  assert.equal((await post(expense.path + '/enregistrer', { ...draft, revision: oldRevision }, employeeFromB)).status, 404)
+
+  const editPage = await request(expense.path + '/modifier', { headers: { cookie: employee } })
+  assert.equal(editPage.status, 200)
+  const employeeRevision = revisionFromHtml(await editPage.text())
+  const correction = { ...draft, amount: '19,99', revision: employeeRevision }
+  const edit = await post(expense.path + '/enregistrer', correction, employee)
+  assert.equal(edit.headers.get('location'), '/notes-de-frais')
+
+  const stale = await post(expense.path + '/decider', { revision: oldRevision, decision: 'approve' }, manager)
+  assert.equal(stale.status, 303)
+  assert.equal(stale.headers.get('location'), reviewPath + '?erreur=conflict')
+  const unapproved = await expense.read()
+  assert.equal(unapproved.status, 'soumise')
+  assert.equal(unapproved.amountInCents, 1999)
+
+  const latest = await request(stale.headers.get('location'), { headers: { cookie: manager } })
+  const latestHtml = await latest.text()
+  assert.match(latestHtml, /La note a changé/)
+  assert.match(latestHtml, /19,99\s+MAD/)
+  const newRevision = revisionFromHtml(latestHtml)
+  assert.equal(newRevision, '1')
+  const approval = await post(expense.path + '/decider', { revision: newRevision, decision: 'approve' }, manager)
+  assert.equal(approval.headers.get('location'), '/notes-de-frais')
+
+  const blockedEdit = await post(expense.path + '/enregistrer', { ...correction, revision: newRevision, amount: '20,00' }, employee)
+  assert.equal(blockedEdit.headers.get('location'), expense.path + '/modifier?erreur=conflict')
+  const saved = await expense.read()
+  assert.equal(saved.status, 'approuvee')
+  assert.equal(saved.amountInCents, 1999)
+})
+
+test('le refus exige un motif et la correction permet de soumettre un nouveau brouillon', async (t) => {
+  const expense = await submittedExpense(t)
+  const manager = await login(t, 'dirigeant-a@example.test')
+  const employee = await login(t, employeeA)
+  const reject = { revision: '0', decision: 'reject' }
+
+  const invalid = await post(expense.path + '/decider', { ...reject, refusalReason: '   ' }, manager)
+  assert.equal(invalid.headers.get('location'), expense.path + '/examiner?erreur=refusal')
+  assert.equal((await expense.read()).status, 'soumise')
+
+  const refusalReason = 'Préciser le déplacement'
+  const refused = await post(expense.path + '/decider', { ...reject, refusalReason }, manager)
+  assert.equal(refused.headers.get('location'), '/notes-de-frais')
+  const saved = await expense.read()
+  assert.equal(saved.status, 'refusee')
+  assert.equal(saved.refusalReason, refusalReason)
+  const list = await request('/notes-de-frais', { headers: { cookie: employee } })
+  assert.ok((await list.text()).includes(refusalReason))
+
+  const edit = await post(expense.path + '/enregistrer', { ...draft, revision: '0' }, employee)
+  assert.equal(edit.headers.get('location'), '/notes-de-frais')
+  const corrected = await expense.read()
+  assert.equal(corrected.status, 'brouillon')
+  assert.equal(corrected.refusalReason, undefined)
+  assert.equal(corrected.revision, 1)
+  assert.equal((await post(expense.path + '/soumettre', {}, employee)).status, 303)
+  assert.equal((await expense.read()).status, 'soumise')
+})

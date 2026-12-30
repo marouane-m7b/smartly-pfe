@@ -36,3 +36,11 @@ await contacts.createIndex(
 Un index global sur l’e-mail empêcherait deux entreprises d’enregistrer la même adresse. Une vérification dans l’application avant l’insertion laisserait deux requêtes simultanées passer la vérification. L’index confie la vérification à MongoDB au moment de l’écriture. Le script de données installe le nouvel index avant de supprimer l’ancien. [Code de la migration](lib/contact-indexes.mjs)
 
 Le test HTTP confirme que deux contacts sans e-mail peuvent être créés dans la même entreprise, qu’un doublon avec e-mail y est refusé même si sa casse change, et que la même adresse est acceptée dans une autre entreprise. [Test de création](tests/contacts-page.test.mjs)
+
+## Validation d’une note de frais modifiée pendant l’examen
+
+Le salarié peut corriger une note soumise pendant que le dirigeant l’examine. Si le dirigeant laisse la page ouverte, le montant peut changer avant qu’il clique sur **Approuver**. Une approche aurait été de verrouiller la note à l’ouverture de la page. Il aurait alors fallu gérer l’expiration du verrou si le dirigeant partait sans prendre de décision.
+
+J’ai choisi un contrôle de concurrence optimiste pour laisser le salarié corriger la note pendant l’examen. Chaque modification incrémente `revision`. Le formulaire du dirigeant transmet la révision affichée, et MongoDB vérifie l’entreprise, le statut `soumise` et cette révision dans la même opération atomique qui enregistre la décision. Si la révision a changé, le dirigeant revoit les données à jour avant de décider. [Code de la validation](lib/expenses.ts#L172)
+
+Le test HTTP ouvre une note à 10,00 MAD, la modifie à 19,99 MAD avec le compte salarié, puis tente de l’approuver depuis le premier formulaire. La note reste soumise. Le test relit le nouveau montant et confirme que la décision est acceptée après cette nouvelle lecture. [Test de concurrence](tests/expenses-page.test.mjs#L247)

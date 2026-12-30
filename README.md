@@ -16,6 +16,7 @@ Dans la liste des contacts, sélectionner **Ajouter un contact** ou **Modifier**
 Les filtres de la liste peuvent être combinés. La date de création correspond à la journée en UTC et la liste affiche dix contacts par page.
 La barre de navigation permet à un salarié de passer de **Contacts** à **Mes notes de frais** et de se déconnecter depuis les deux sections. Dans le formulaire de brouillon, saisir le montant en dirhams avec une virgule ou un point comme séparateur décimal.
 Cliquer sur **Soumettre** dans la liste des brouillons pour transmettre une note. Elle apparaît ensuite dans **Notes à traiter** pour le dirigeant de l’entreprise.
+Le dirigeant peut examiner la note, l’approuver ou la refuser en indiquant un motif. Si le salarié a modifié la note depuis son ouverture, la page demande au dirigeant de relire les données à jour. Une note refusée redevient un brouillon lorsque le salarié la corrige.
 
 ## MongoDB en local
 

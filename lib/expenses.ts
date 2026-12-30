@@ -8,9 +8,17 @@ export const expenseErrors = {
   amount: 'Saisissez un montant positif en dirhams, avec au plus deux décimales.',
   category: 'Sélectionnez une catégorie.',
   description: 'Saisissez une description de 1 à 500 caractères.',
+  conflict: 'La note a changé. Vérifiez les informations affichées avant de réessayer.',
 }
 
-type ExpenseFields = {
+export const expenseStatuses = {
+  brouillon: 'Brouillon',
+  soumise: 'Soumise',
+  approuvee: 'Approuvée',
+  refusee: 'Refusée',
+}
+
+export type ExpenseFields = {
   date: Date
   amountInCents: number
   category: typeof expenseCategories[number]
@@ -23,9 +31,39 @@ type ExpenseOwner = {
 }
 
 type StoredExpense = ExpenseFields & ExpenseOwner & {
-  status: 'brouillon' | 'soumise'
+  status: keyof typeof expenseStatuses
   createdAt: Date
   submittedAt?: Date
+  revision?: number
+  reviewedAt?: Date
+  refusalReason?: string
+}
+
+const amountFormat = new Intl.NumberFormat('fr-MA', { style: 'currency', currency: 'MAD', currencyDisplay: 'code' })
+const dateFormat = new Intl.DateTimeFormat('fr-MA', { dateStyle: 'short', timeZone: 'UTC' })
+
+export function formatExpenseAmount(amountInCents: number) {
+  return amountFormat.format(amountInCents / 100)
+}
+
+export function formatExpenseDate(date: Date) {
+  return dateFormat.format(date)
+}
+
+export function isExpenseEditable(status: StoredExpense['status']) {
+  return status === 'brouillon' || status === 'soumise' || status === 'refusee'
+}
+
+export function readExpenseRevision(form: FormData) {
+  const value = form.get('revision')
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null
+
+  const revision = Number(value)
+  return Number.isSafeInteger(revision) ? revision : null
+}
+
+function revisionFilter(revision: number) {
+  return revision === 0 ? { $in: [0, null] } : revision
 }
 
 export function readExpenseForm(form: FormData): { fields: ExpenseFields } | { error: keyof typeof expenseErrors } {
@@ -59,6 +97,7 @@ export async function createExpenseDraft(db: Db, owner: ExpenseOwner, fields: Ex
     ...owner,
     status: 'brouillon',
     createdAt: new Date(),
+    revision: 0,
   })
 }
 
@@ -67,6 +106,36 @@ export async function listOwnExpenses(db: Db, owner: ExpenseOwner) {
     .find({ organizationId: owner.organizationId, ownerId: owner.ownerId })
     .sort({ date: -1, _id: -1 })
     .toArray()
+}
+
+export async function getOwnExpense(db: Db, owner: ExpenseOwner, id: string) {
+  if (!ObjectId.isValid(id)) return null
+  return db.collection<StoredExpense>('expenses').findOne({
+    _id: new ObjectId(id), organizationId: owner.organizationId, ownerId: owner.ownerId,
+  })
+}
+
+export async function editExpense(db: Db, owner: ExpenseOwner, id: string, revision: number, fields: ExpenseFields) {
+  const expense = await getOwnExpense(db, owner, id)
+  if (!expense) return 'missing'
+  if (!isExpenseEditable(expense.status) || (expense.revision ?? 0) !== revision) return 'conflict'
+
+  const correctedRefusal = expense.status === 'refusee'
+  const result = await db.collection<StoredExpense>('expenses').updateOne(
+    {
+      _id: expense._id,
+      organizationId: owner.organizationId,
+      ownerId: owner.ownerId,
+      status: expense.status,
+      revision: revisionFilter(revision),
+    },
+    {
+      $set: { ...fields, status: correctedRefusal ? 'brouillon' : expense.status },
+      $inc: { revision: 1 },
+      ...(correctedRefusal && { $unset: { reviewedAt: '', refusalReason: '', submittedAt: '' } }),
+    },
+  )
+  return result.modifiedCount === 1 ? 'updated' : 'conflict'
 }
 
 export async function submitExpense(db: Db, owner: ExpenseOwner, id: string) {
@@ -89,4 +158,33 @@ export async function listSubmittedExpenses(db: Db, organizationId: string) {
     .find({ organizationId, status: 'soumise' })
     .sort({ submittedAt: 1, _id: 1 })
     .toArray()
+}
+
+export async function getExpenseForReview(db: Db, organizationId: string, id: string) {
+  if (!ObjectId.isValid(id)) return null
+  return db.collection<StoredExpense>('expenses').findOne({
+    _id: new ObjectId(id), organizationId, status: { $in: ['soumise', 'approuvee', 'refusee'] },
+  })
+}
+
+type ExpenseDecision = { status: 'approuvee' } | { status: 'refusee'; refusalReason: string }
+
+export async function reviewExpense(
+  db: Db,
+  organizationId: string,
+  id: string,
+  revision: number,
+  decision: ExpenseDecision,
+) {
+  if (!ObjectId.isValid(id)) return 'missing'
+
+  const collection = db.collection<StoredExpense>('expenses')
+  const result = await collection.updateOne(
+    { _id: new ObjectId(id), organizationId, status: 'soumise', revision: revisionFilter(revision) },
+    { $set: { ...decision, reviewedAt: new Date() } },
+  )
+  if (result.modifiedCount === 1) return 'reviewed'
+
+  const expense = await getExpenseForReview(db, organizationId, id)
+  return expense ? 'conflict' : 'missing'
 }
