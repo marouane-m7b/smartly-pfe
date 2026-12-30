@@ -4,9 +4,11 @@ import { cookies } from 'next/headers'
 import { getDb } from './db'
 import { verifyPassword } from './passwords.mjs'
 
+export type Role = 'dirigeant' | 'salarie' | 'comptable'
+
 type Membership = {
   organizationId: string
-  role: 'dirigeant' | 'salarie' | 'comptable'
+  role: Role
 }
 
 type User = {

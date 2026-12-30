@@ -19,7 +19,7 @@ export default async function NewExpensePage({
 
   return (
     <main>
-      <WorkspaceNav section="expenses" canViewExpenses />
+      <WorkspaceNav section="expenses" role={session.membership.role} />
       <h1>Nouvelle note de frais</h1>
       {message && <p role="alert">{message}</p>}
       <form className="stacked-form" action="/notes-de-frais/create" method="post">

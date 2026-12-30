@@ -14,7 +14,7 @@ export default async function NewContactPage({
   const { erreur } = await searchParams
   return (
     <main>
-      <WorkspaceNav section="contacts" canViewExpenses={session.membership.role === 'salarie'} />
+      <WorkspaceNav section="contacts" role={session.membership.role} />
       <h1>Nouveau contact</h1>
       <ContactForm action="/contacts/create" submitLabel="Créer le contact" error={erreur} />
     </main>

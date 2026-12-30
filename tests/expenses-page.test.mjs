@@ -62,7 +62,7 @@ test('la création de notes exige une session de salarié et valide le brouillon
   for (const email of ['dirigeant-a@example.test', 'comptable@example.test']) {
     const cookie = await login(t, email)
     const page = await request('/contacts', { headers: { cookie } })
-    assert.ok(!(await page.text()).includes('href="/notes-de-frais"'))
+    assert.equal((await page.text()).includes('href="/notes-de-frais"'), email === 'dirigeant-a@example.test')
     assert.equal((await post(createPath, draft, cookie)).status, 403)
   }
 
@@ -144,4 +144,68 @@ test('un salarié voit uniquement ses brouillons et le montant est enregistré e
   assert.equal(saved.ownerId, employeeA)
   assert.equal(saved.status, 'brouillon')
   assert.equal(saved.amountInCents, 29)
+})
+
+test('seul le propriétaire soumet son brouillon et seul son dirigeant le voit', async (t) => {
+  const tag = randomUUID()
+  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 })
+  const expenses = client.db(process.env.MONGODB_DB).collection('expenses')
+  const common = { date: new Date('2026-12-30'), amountInCents: 29, category: 'Transport', createdAt: new Date() }
+  const ownDescription = `Brouillon ${tag}`
+  const colleagueDescription = `Brouillon du collègue ${tag}`
+  const otherDescription = `Note soumise B ${tag}`
+  const descriptions = [ownDescription, colleagueDescription, otherDescription]
+  t.after(async () => {
+    try {
+      await expenses.deleteMany({ description: { $in: descriptions } })
+    } finally {
+      await client.close()
+    }
+  })
+  const { insertedIds } = await expenses.insertMany([
+    { ...common, organizationId: 'entreprise-a', ownerId: employeeA, status: 'brouillon', description: ownDescription },
+    { ...common, organizationId: 'entreprise-a', ownerId: 'autre-salarie@example.test', status: 'brouillon', description: colleagueDescription },
+    { ...common, organizationId: 'entreprise-b', ownerId: employeeB, status: 'soumise',
+      submittedAt: new Date(), description: otherDescription },
+  ])
+  const submitPath = (id) => `/notes-de-frais/${id}/soumettre`
+  const employee = await login(t, employeeA)
+  const managerA = await login(t, 'dirigeant-a@example.test')
+  const managerB = await login(t, 'dirigeant-b@example.test')
+
+  async function expenseHtml(cookie) {
+    const response = await request('/notes-de-frais', { headers: { cookie } })
+    assert.equal(response.status, 200)
+    return response.text()
+  }
+
+  const draftPage = await expenseHtml(employee)
+  assert.ok(draftPage.includes(`action="${submitPath(insertedIds[0])}"`))
+  assert.ok(!(await expenseHtml(managerA)).includes(ownDescription))
+  assert.equal((await post(submitPath(insertedIds[0]), {}, managerA)).status, 403)
+  assert.equal((await post(submitPath(insertedIds[1]), {}, employee)).status, 404)
+  assert.equal((await post(submitPath(insertedIds[2]), {}, employee)).status, 404)
+  assert.equal((await expenses.findOne({ _id: insertedIds[1] })).status, 'brouillon')
+
+  const attempts = await Promise.all([
+    post(submitPath(insertedIds[0]), {}, employee),
+    post(submitPath(insertedIds[0]), {}, employee),
+  ])
+  assert.deepEqual(attempts.map(({ status }) => status).sort(), [303, 409])
+  assert.equal(attempts.find(({ status }) => status === 303).headers.get('location'), '/notes-de-frais')
+  const submitted = await expenses.findOne({ _id: insertedIds[0] })
+  assert.equal(submitted.status, 'soumise')
+  assert.ok(submitted.submittedAt instanceof Date)
+  assert.equal(submitted.amountInCents, 29)
+
+  const employeePage = await expenseHtml(employee)
+  assert.ok(employeePage.includes(ownDescription))
+  assert.ok(!employeePage.includes(`action="${submitPath(insertedIds[0])}"`))
+  const visibleToA = await expenseHtml(managerA)
+  assert.ok(visibleToA.includes(ownDescription))
+  assert.ok(!visibleToA.includes(colleagueDescription))
+  assert.ok(!visibleToA.includes(otherDescription))
+  const visibleToB = await expenseHtml(managerB)
+  assert.ok(visibleToB.includes(otherDescription))
+  assert.ok(!visibleToB.includes(ownDescription))
 })

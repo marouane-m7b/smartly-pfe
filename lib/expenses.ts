@@ -1,4 +1,4 @@
-import type { Db } from 'mongodb'
+import { ObjectId, type Db } from 'mongodb'
 
 export const expenseCategories = ['Transport', 'Repas', 'Hébergement', 'Fournitures', 'Autre'] as const
 
@@ -23,8 +23,9 @@ type ExpenseOwner = {
 }
 
 type StoredExpense = ExpenseFields & ExpenseOwner & {
-  status: 'brouillon'
+  status: 'brouillon' | 'soumise'
   createdAt: Date
+  submittedAt?: Date
 }
 
 export function readExpenseForm(form: FormData): { fields: ExpenseFields } | { error: keyof typeof expenseErrors } {
@@ -65,5 +66,27 @@ export async function listOwnExpenses(db: Db, owner: ExpenseOwner) {
   return db.collection<StoredExpense>('expenses')
     .find({ organizationId: owner.organizationId, ownerId: owner.ownerId })
     .sort({ date: -1, _id: -1 })
+    .toArray()
+}
+
+export async function submitExpense(db: Db, owner: ExpenseOwner, id: string) {
+  if (!ObjectId.isValid(id)) return 'missing'
+
+  const collection = db.collection<StoredExpense>('expenses')
+  const scope = { _id: new ObjectId(id), organizationId: owner.organizationId, ownerId: owner.ownerId }
+  const result = await collection.updateOne(
+    { ...scope, status: 'brouillon' },
+    { $set: { status: 'soumise', submittedAt: new Date() } },
+  )
+  if (result.modifiedCount === 1) return 'submitted'
+
+  const existing = await collection.findOne(scope, { projection: { _id: 1 } })
+  return existing ? 'invalidStatus' : 'missing'
+}
+
+export async function listSubmittedExpenses(db: Db, organizationId: string) {
+  return db.collection<StoredExpense>('expenses')
+    .find({ organizationId, status: 'soumise' })
+    .sort({ submittedAt: 1, _id: 1 })
     .toArray()
 }

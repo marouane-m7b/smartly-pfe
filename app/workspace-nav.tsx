@@ -1,20 +1,21 @@
 import Link from 'next/link'
+import type { Role } from '../lib/session'
 
 export function WorkspaceNav({
   section,
-  canViewExpenses,
+  role,
 }: {
   section: 'contacts' | 'expenses'
-  canViewExpenses: boolean
+  role: Role
 }) {
   return (
     <nav className="workspace-nav" aria-label="Navigation principale">
       <Link href="/contacts" aria-current={section === 'contacts' ? 'location' : undefined}>
         Contacts
       </Link>
-      {canViewExpenses && (
+      {role !== 'comptable' && (
         <Link href="/notes-de-frais" aria-current={section === 'expenses' ? 'location' : undefined}>
-          Mes notes de frais
+          {role === 'salarie' ? 'Mes notes de frais' : 'Notes à traiter'}
         </Link>
       )}
       <form action="/auth/logout" method="post">

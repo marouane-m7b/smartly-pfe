@@ -36,7 +36,7 @@ export default async function ContactsPage({
 
   return (
     <main>
-      <WorkspaceNav section="contacts" canViewExpenses={session.membership.role === 'salarie'} />
+      <WorkspaceNav section="contacts" role={session.membership.role} />
       <h1>Contacts</h1>
       <p>{activeOrganization?.name}</p>
       <div className="contact-actions">

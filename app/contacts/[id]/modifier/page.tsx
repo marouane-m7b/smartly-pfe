@@ -21,7 +21,7 @@ export default async function EditContactPage({
 
   return (
     <main>
-      <WorkspaceNav section="contacts" canViewExpenses={session.membership.role === 'salarie'} />
+      <WorkspaceNav section="contacts" role={session.membership.role} />
       <h1>Modifier le contact</h1>
       <ContactForm
         action={`/contacts/${id}/update`}

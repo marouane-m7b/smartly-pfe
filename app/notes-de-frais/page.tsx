@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getDb } from '../../lib/db'
-import { listOwnExpenses } from '../../lib/expenses'
+import { listOwnExpenses, listSubmittedExpenses } from '../../lib/expenses'
 import { getSession } from '../../lib/session'
 import { WorkspaceNav } from '../workspace-nav'
 
@@ -11,21 +11,25 @@ const dateFormat = new Intl.DateTimeFormat('fr-MA', { dateStyle: 'short', timeZo
 export default async function ExpensesPage() {
   const session = await getSession()
   if (!session) redirect('/connexion')
-  if (session.membership.role !== 'salarie') redirect('/contacts')
+  const { organizationId, role } = session.membership
+  if (role === 'comptable') redirect('/contacts')
 
-  const expenses = await listOwnExpenses(getDb(), {
-    organizationId: session.membership.organizationId,
-    ownerId: session.userId,
-  })
+  const isEmployee = role === 'salarie'
+  const db = getDb()
+  const expenses = isEmployee
+    ? await listOwnExpenses(db, { organizationId, ownerId: session.userId })
+    : await listSubmittedExpenses(db, organizationId)
 
   return (
     <main>
-      <WorkspaceNav section="expenses" canViewExpenses />
-      <h1>Mes notes de frais</h1>
-      <div className="contact-actions">
-        <Link href="/notes-de-frais/nouvelle">Ajouter une note de frais</Link>
-      </div>
-      {expenses.length === 0 ? <p>Aucune note de frais.</p> : (
+      <WorkspaceNav section="expenses" role={role} />
+      <h1>{isEmployee ? 'Mes notes de frais' : 'Notes à traiter'}</h1>
+      {isEmployee && (
+        <div className="contact-actions">
+          <Link href="/notes-de-frais/nouvelle">Ajouter une note de frais</Link>
+        </div>
+      )}
+      {expenses.length === 0 ? <p>{isEmployee ? 'Aucune note de frais.' : 'Aucune note soumise.'}</p> : (
         <table>
           <thead>
             <tr>
@@ -34,6 +38,7 @@ export default async function ExpensesPage() {
               <th scope="col">Catégorie</th>
               <th scope="col">Description</th>
               <th scope="col">Statut</th>
+              <th scope="col">{isEmployee ? 'Actions' : 'Salarié'}</th>
             </tr>
           </thead>
           <tbody>
@@ -43,7 +48,16 @@ export default async function ExpensesPage() {
                 <td>{amountFormat.format(expense.amountInCents / 100)}</td>
                 <td>{expense.category}</td>
                 <td>{expense.description}</td>
-                <td>Brouillon</td>
+                <td>{expense.status === 'brouillon' ? 'Brouillon' : 'Soumise'}</td>
+                <td>
+                  {isEmployee
+                    ? expense.status === 'brouillon' && (
+                        <form action={`/notes-de-frais/${expense._id.toHexString()}/soumettre`} method="post">
+                          <button type="submit" aria-label={`Soumettre la note ${expense.description}`}>Soumettre</button>
+                        </form>
+                      )
+                    : expense.ownerId}
+                </td>
               </tr>
             ))}
           </tbody>

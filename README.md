@@ -15,6 +15,7 @@ Après avoir initialisé MongoDB, ouvrir [la page de connexion](http://127.0.0.1
 Dans la liste des contacts, sélectionner **Ajouter un contact** ou **Modifier** pour ouvrir le formulaire correspondant.
 Les filtres de la liste peuvent être combinés. La date de création correspond à la journée en UTC et la liste affiche dix contacts par page.
 La barre de navigation permet à un salarié de passer de **Contacts** à **Mes notes de frais** et de se déconnecter depuis les deux sections. Dans le formulaire de brouillon, saisir le montant en dirhams avec une virgule ou un point comme séparateur décimal.
+Cliquer sur **Soumettre** dans la liste des brouillons pour transmettre une note. Elle apparaît ensuite dans **Notes à traiter** pour le dirigeant de l’entreprise.
 
 ## MongoDB en local
 
