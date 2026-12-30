@@ -1,8 +1,8 @@
-import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { getContact } from '../../../../lib/contacts'
 import { getDb } from '../../../../lib/db'
 import { getSession } from '../../../../lib/session'
+import { WorkspaceNav } from '../../../workspace-nav'
 import { ContactForm } from '../../contact-form'
 
 export default async function EditContactPage({
@@ -21,7 +21,7 @@ export default async function EditContactPage({
 
   return (
     <main>
-      <Link href="/contacts">Retour aux contacts</Link>
+      <WorkspaceNav section="contacts" canViewExpenses={session.membership.role === 'salarie'} />
       <h1>Modifier le contact</h1>
       <ContactForm
         action={`/contacts/${id}/update`}

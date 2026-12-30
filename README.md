@@ -14,6 +14,7 @@ npm run dev -- --hostname 127.0.0.1 --port 3210
 Après avoir initialisé MongoDB, ouvrir [la page de connexion](http://127.0.0.1:3210/connexion).
 Dans la liste des contacts, sélectionner **Ajouter un contact** ou **Modifier** pour ouvrir le formulaire correspondant.
 Les filtres de la liste peuvent être combinés. La date de création correspond à la journée en UTC et la liste affiche dix contacts par page.
+La barre de navigation permet à un salarié de passer de **Contacts** à **Mes notes de frais** et de se déconnecter depuis les deux sections. Dans le formulaire de brouillon, saisir le montant en dirhams avec une virgule ou un point comme séparateur décimal.
 
 ## MongoDB en local
 
@@ -52,7 +53,7 @@ Une fois le serveur de développement lancé et les données initialisées,
 exécuter les tests dans un autre terminal.
 
 ```sh
-node --env-file=.env.local --test tests/contacts-store.test.mjs tests/contacts-page.test.mjs
+node --env-file=.env.local --test tests/contacts-store.test.mjs tests/contacts-page.test.mjs tests/expenses-page.test.mjs
 ```
 
 Exécuter `npm run build` pour vérifier la compilation de production.

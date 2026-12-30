@@ -1,6 +1,6 @@
-import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getSession } from '../../../lib/session'
+import { WorkspaceNav } from '../../workspace-nav'
 import { ContactForm } from '../contact-form'
 
 export default async function NewContactPage({
@@ -8,12 +8,13 @@ export default async function NewContactPage({
 }: {
   searchParams: Promise<{ erreur?: string }>
 }) {
-  if (!(await getSession())) redirect('/connexion')
+  const session = await getSession()
+  if (!session) redirect('/connexion')
 
   const { erreur } = await searchParams
   return (
     <main>
-      <Link href="/contacts">Retour aux contacts</Link>
+      <WorkspaceNav section="contacts" canViewExpenses={session.membership.role === 'salarie'} />
       <h1>Nouveau contact</h1>
       <ContactForm action="/contacts/create" submitLabel="Créer le contact" error={erreur} />
     </main>

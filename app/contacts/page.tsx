@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { contactSources, listContacts, readContactSearch } from '../../lib/contacts'
 import { getDb } from '../../lib/db'
 import { getSession } from '../../lib/session'
+import { WorkspaceNav } from '../workspace-nav'
 
 export default async function ContactsPage({
   searchParams,
@@ -35,6 +36,7 @@ export default async function ContactsPage({
 
   return (
     <main>
+      <WorkspaceNav section="contacts" canViewExpenses={session.membership.role === 'salarie'} />
       <h1>Contacts</h1>
       <p>{activeOrganization?.name}</p>
       <div className="contact-actions">
@@ -52,9 +54,6 @@ export default async function ContactsPage({
             <button type="submit">Changer</button>
           </form>
         )}
-        <form action="/auth/logout" method="post">
-          <button type="submit">Se déconnecter</button>
-        </form>
       </div>
       <form key={pageHref(1)} className="contact-filters" action="/contacts" method="get">
         <label>
