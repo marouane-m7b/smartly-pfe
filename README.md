@@ -91,3 +91,23 @@ Mesure sur Windows, AMD Ryzen 7 5700X, 31,9 Gio de RAM, Node.js 24.20.0 et Mongo
 | Tableau de bord | `COLLSCAN + PROJECTION_SIMPLE` → `IXSCAN + PROJECTION_COVERED` | 50 000 → 0 | 0 → 15 002 | 36 → 25 |
 
 L’index de la liste commence par l’entreprise, le statut et la catégorie, puis suit l’ordre de tri par date et identifiant. L’index du tableau de bord contient les champs lus pour le filtre, le regroupement et l’addition. MongoDB peut ainsi lire les clés de l’index sans ouvrir les documents. Les deux maxima HTTP observés après indexation sont inférieurs à 500 ms.
+
+## Périmètre et limites
+
+La configuration fournie cible une exécution locale avec Docker Compose et des comptes de démonstration. Un déploiement en production demanderait une configuration MongoDB dédiée et la mise en place de comptes réels. La séquence des références peut comporter un trou si l’enregistrement d’une note échoue après la réservation de son numéro.
+
+## Utilisation des assistants IA
+
+Après avoir compris les exigences du sujet, j’ai découpé le projet en étapes et confié l’écriture du code à Codex. Pour chaque étape, je précisais ce que je voulais obtenir, par exemple une barre de navigation, un formulaire ou la connexion à MongoDB. Je relisais d’abord le code pour comprendre comment la fonctionnalité s’intégrait à l’architecture du projet et poursuivre le développement dans la même structure. Je testais ensuite la fonctionnalité dans l’interface graphique.
+
+Comme j’ai encore peu d’expérience avec les tests automatisés, j’ai demandé à Codex d’écrire les tests pour les scénarios que je voulais vérifier. Je les lançais et examinais les résultats. Lorsqu’un test échouait ou qu’un scénario manquait, j’indiquais à Codex le cas à revoir, puis je relançais les tests.
+
+Pour le `README.md`, j’ai indiqué à Codex les informations à inclure, en commençant par les étapes de lancement de l’application. Pour `DECISIONS.md`, j’ai choisi les solutions retenues et expliqué mes raisons à Codex, qui les a mises par écrit. J’ai également utilisé Codex pour reformuler les textes en français, y compris cette section.
+
+Pour `REVUE.md`, j’ai lu le code fourni et expliqué à Codex les problèmes que j’avais repérés. Codex a reformulé mes observations et rédigé le fichier. Dans chaque route, les constats sont présentés du plus grave au moins grave. J’ai classé les problèmes de gravité critique ou élevée. Codex a classé les autres.
+
+| Route | Point de la revue | Aide reçue |
+| --- | --- | --- |
+| `PATCH` | Approbation d’une note modifiée pendant l’examen | J’ai décrit le cas d’un salarié qui modifie le montant alors que le dirigeant a déjà ouvert la note. Codex m’a expliqué comment comparer la révision attendue dans la même écriture MongoDB et reproduire ce scénario dans un test. |
+| `GET` | Documents renvoyés avec tous leurs champs | Codex m’a signalé ce point et m’a expliqué que `.select()` permet de choisir les champs de chaque note affichée. |
+| `GET` | Statuts pris en compte dans le total | Après un indice de Codex, j’ai repéré que le calcul devait filtrer les notes par statut. Codex m’a précisé que le total demandé porte sur les notes approuvées, y compris celles qui ont ensuite été comptabilisées. |
