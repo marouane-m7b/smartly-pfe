@@ -1,0 +1,11 @@
+nom,email,telephone,source,evenement
+Sara Alami,sara@exemple.ma,0600000001,LinkedIn,
+  Youssef Idrissi ,YOUSSEF@EXEMPLE.MA,0600000002,Salon,Gitex
+Youssef Idrissi,youssef@exemple.ma,0600000002,Événement ou salon,Gitex
+,inconnu@exemple.ma,0600000003,Site web,
+Lina Haddad,lina.exemple.ma,0600000004,Recommandation,
+Omar Benali,omar@exemple.ma,0600000005,Événement ou salon,
+"Tazi, Nadia",nadia@exemple.ma,0600000006,linkedin,
+=1+1,test@exemple.ma,0600000007,Site web,
+Adam Fassi,adam@exemple.ma,0600000008,Facebook,
+Sara Alami,sara@exemple.ma,0611111111,Site web,

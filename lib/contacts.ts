@@ -15,6 +15,7 @@ export type ContactFields = {
 type StoredContact = ContactFields & {
   organizationId: string
   createdAt?: Date
+  importFingerprint?: string
 }
 
 type ContactSearchParams = Record<string, string | string[] | undefined>
@@ -93,16 +94,20 @@ export function readContactForm(form: FormData): { fields: ContactFields } | { e
   }
 }
 
-export async function createContact(db: Db, organizationId: string, fields: ContactFields) {
+export async function createContact(db: Db, organizationId: string, fields: ContactFields, importFingerprint?: string) {
   try {
     await db.collection<StoredContact>('contacts').insertOne({
       ...fields,
       organizationId,
       createdAt: new Date(),
+      ...(importFingerprint && { importFingerprint }),
     })
     return 'created'
   } catch (error) {
     if (isDuplicateEmail(error)) return 'duplicate'
+    if (error instanceof MongoServerError && error.code === 11000 && error.keyPattern?.importFingerprint === 1) {
+      return 'duplicate'
+    }
     throw error
   }
 }

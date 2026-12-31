@@ -50,3 +50,13 @@ Le test HTTP ouvre une note à 10,00 MAD, la modifie à 19,99 MAD avec le compte
 J’ai choisi un compteur par entreprise. MongoDB l’incrémente avec `$inc` et renvoie le numéro réservé dans la même opération atomique. Lire le dernier numéro puis calculer le suivant pourrait donner la même référence à deux créations simultanées. Un index unique sur `(organizationId, reference)` protège aussi l’écriture.
 
 Si l’insertion échoue après la réservation, la séquence peut avoir un trou. J’ai accepté ce compromis pour garantir l’unicité sans transaction entre le compteur et la note. Le test HTTP a créé 50 notes en parallèle dans une entreprise et vérifié leurs 50 références distinctes. Une seconde entreprise a obtenu sa propre référence `NDF-0001`. [Code de l’attribution](lib/expense-references.mjs) · [Tests](tests/expenses-page.test.mjs)
+
+## Lecture des noms contenant une virgule
+
+J’ai comparé un découpage avec `split(',')` et un parseur sur la ligne `"Tazi, Nadia"` du fichier fourni. Le découpage a donné six champs au lieu de cinq et a séparé le nom en deux valeurs. J’ai choisi `csv-parse` pour gérer les champs entre guillemets. Le test d’import vérifie que le nom complet `Tazi, Nadia` est enregistré dans un seul champ. [Code](lib/contact-csv.ts#L26) · [Test](tests/contact-csv.test.mjs#L68)
+
+## Réimportation des contacts sans e-mail
+
+Pour un contact avec e-mail, je m’appuie sur l’index unique par entreprise. Pour les contacts sans e-mail, j’ai choisi de calculer une empreinte à partir du nom, du téléphone, de la source et de l’événement après nettoyage. Cette règle permet d’importer des contacts différents sans e-mail et d’ignorer une ligne identique lors d’un nouvel import.
+
+Une recherche avant l’insertion laisserait deux imports simultanés conclure que la ligne est absente. J’ai donc utilisé un index unique sur l’entreprise et l’empreinte. Le test lance deux imports en parallèle et confirme que chacun des deux contacts sans e-mail est enregistré une seule fois. [Code](lib/contact-csv.ts#L89) · [Test](tests/contact-csv.test.mjs#L108)

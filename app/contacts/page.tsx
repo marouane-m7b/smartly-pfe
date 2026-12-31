@@ -39,6 +39,7 @@ export default async function ContactsPage({
       <p>{activeOrganization?.name}</p>
       <div className="contact-actions">
         <Link href="/contacts/nouveau">Ajouter un contact</Link>
+        <Link href="/contacts/importer">Importer un CSV</Link>
         <OrganizationSwitcher organizations={organizations} activeId={organizationId} />
       </div>
       <form key={pageHref(1)} className="contact-filters" action="/contacts" method="get">
