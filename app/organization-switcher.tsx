@@ -5,7 +5,7 @@ export function OrganizationSwitcher({
 }: {
   organizations: { _id: string; name: string }[]
   activeId: string
-  returnTo?: '/notes-de-frais'
+  returnTo?: '/notes-de-frais' | '/notes-de-frais/tableau-de-bord'
 }) {
   if (organizations.length < 2) return null
 

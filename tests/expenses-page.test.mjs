@@ -442,5 +442,124 @@ test('50 créations simultanées reçoivent des références distinctes dans leu
     { code: 11000 },
   )
   const page = await request('/notes-de-frais', { headers: { cookie: cookieA } })
-  assert.match(await page.text(), /<td>NDF-0050<\/td>/)
+  assert.match(await page.text(), /<td>NDF-\d{4}<\/td>/)
+})
+
+async function reportFixtures(t, accounts) {
+  const tag = randomUUID()
+  const organizationIds = [`report-a-${tag}`, `report-b-${tag}`]
+  const emails = accounts.map(({ name }) => `${name}-${tag}@example.test`)
+  const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 })
+  const db = client.db(process.env.MONGODB_DB)
+  const expenses = db.collection('expenses')
+  const organizations = db.collection('organizations')
+  const users = db.collection('users')
+  t.after(async () => {
+    try {
+      await expenses.deleteMany({ organizationId: { $in: organizationIds } })
+      await organizations.deleteMany({ _id: { $in: organizationIds } })
+      await users.deleteMany({ _id: { $in: emails } })
+    } finally {
+      await client.close()
+    }
+  })
+
+  const seededUser = await users.findOne({ _id: employeeA })
+  assert.ok(seededUser)
+  await organizations.insertMany(organizationIds.map((_id, index) => ({ _id, name: `Reporting ${index + 1} ${tag}` })))
+  await users.insertMany(accounts.map(({ role, companies }, index) => ({
+    _id: emails[index],
+    passwordHash: seededUser.passwordHash,
+    memberships: companies.map((company) => ({ organizationId: organizationIds[company], role })),
+  })))
+  return { expenses, organizationIds, emails }
+}
+
+test('la liste applique les filtres côté serveur et conserve la propriété entre les pages', async (t) => {
+  const { expenses, organizationIds: [organizationA, organizationB], emails: [employee] } =
+    await reportFixtures(t, [{ name: 'filtre', role: 'salarie', companies: [0] }])
+  const base = {
+    organizationId: organizationA, ownerId: employee, amountInCents: 29, category: 'Transport',
+    date: new Date('2026-12-29T00:00:00Z'), createdAt: new Date(), status: 'approuvee',
+  }
+  const matches = Array.from({ length: 22 }, (_, index) => ({ ...base, description: `Note filtrée ${index + 1}` }))
+  const exclusions = [
+    { ...base, organizationId: organizationB, description: 'Autre entreprise' },
+    { ...base, ownerId: 'collegue@example.test', description: 'Autre salarié' },
+    { ...base, status: 'brouillon', description: 'Autre statut' },
+    { ...base, category: 'Repas', description: 'Autre catégorie' },
+    { ...base, date: new Date('2026-12-30T00:00:00Z'), description: 'Jour suivant' },
+  ]
+  await expenses.insertMany([...matches, ...exclusions])
+  const cookie = await login(t, employee)
+  const filters = new URLSearchParams({
+    from: '2026-12-29', to: '2026-12-29', status: 'approuvee', category: 'Transport', organizationId: organizationB,
+  })
+  const first = await request(`/notes-de-frais?${filters}`, { headers: { cookie } })
+  assert.equal(first.status, 200)
+  const firstHtml = await first.text()
+  assert.ok(firstHtml.includes('22 notes'))
+  assert.ok(firstHtml.includes('Page 1 sur 2'))
+  assert.equal((firstHtml.match(/<td>Note filtrée \d+<\/td>/g) ?? []).length, 20)
+
+  const next = firstHtml.match(/href="([^"]+)">Suivante<\/a>/)?.[1]
+  assert.ok(next)
+  const second = await request(next.replaceAll('&amp;', '&'), { headers: { cookie } })
+  const secondHtml = await second.text()
+  assert.ok(secondHtml.includes('Page 2 sur 2'))
+  assert.equal((secondHtml.match(/<td>Note filtrée \d+<\/td>/g) ?? []).length, 2)
+  assert.ok(secondHtml.includes('<td>Note filtrée 1</td>'))
+  for (const { description } of exclusions) {
+    assert.ok(!firstHtml.includes(`<td>${description}</td>`))
+    assert.ok(!secondHtml.includes(`<td>${description}</td>`))
+  }
+
+  const invalidDates = await request('/notes-de-frais?from=2026-12-30&to=2026-12-29', { headers: { cookie } })
+  assert.match(await invalidDates.text(), /La date de début doit précéder ou être égale à la date de fin/)
+})
+
+test('le tableau de bord totalise les notes approuvées par mois et catégorie dans l’entreprise active', async (t) => {
+  const { expenses, organizationIds: [organizationA, organizationB], emails: [manager, accountant, employee] } =
+    await reportFixtures(t, [
+      { name: 'direction', role: 'dirigeant', companies: [0] },
+      { name: 'comptabilite', role: 'comptable', companies: [0, 1] },
+      { name: 'employe', role: 'salarie', companies: [0] },
+    ])
+  const base = {
+    organizationId: organizationA, ownerId: employee, status: 'approuvee', category: 'Transport',
+    date: new Date('2026-12-31T23:59:59Z'), description: 'Total de démonstration', createdAt: new Date(),
+  }
+  await expenses.insertMany([
+    { ...base, amountInCents: 29 },
+    { ...base, status: 'comptabilisee', amountInCents: 1999 },
+    { ...base, date: new Date('2027-01-01T00:00:00Z'), category: 'Repas', amountInCents: 10001 },
+    { ...base, status: 'refusee', amountInCents: 999999 },
+    { ...base, status: 'soumise', amountInCents: 999999 },
+    { ...base, organizationId: organizationB, category: 'Fournitures', amountInCents: 12500 },
+  ])
+
+  const managerCookie = await login(t, manager)
+  const accountantCookie = await login(t, accountant)
+  const employeeCookie = await login(t, employee)
+  const dashboard = '/notes-de-frais/tableau-de-bord'
+  const employeeAccess = await request(dashboard, { headers: { cookie: employeeCookie } })
+  assert.equal(employeeAccess.headers.get('location'), '/notes-de-frais')
+
+  for (const cookie of [managerCookie, accountantCookie]) {
+    const response = await request(`${dashboard}?organizationId=${organizationB}`, { headers: { cookie } })
+    assert.equal(response.status, 200)
+    const html = await response.text()
+    assert.match(html, /<td>décembre 2026<\/td><td>20,28\s+MAD<\/td>/)
+    assert.match(html, /<td>janvier 2027<\/td><td>100,01\s+MAD<\/td>/)
+    assert.match(html, /<td>Transport<\/td><td>20,28\s+MAD<\/td>/)
+    assert.match(html, /<td>Repas<\/td><td>100,01\s+MAD<\/td>/)
+    assert.doesNotMatch(html, /125,00\s+MAD|Fournitures/)
+  }
+
+  const switched = await post('/auth/company', { organizationId: organizationB, returnTo: dashboard }, accountantCookie)
+  assert.equal(switched.headers.get('location'), dashboard)
+  const companyB = await request(dashboard, { headers: { cookie: accountantCookie } })
+  const html = await companyB.text()
+  assert.match(html, /<td>Fournitures<\/td><td>125,00\s+MAD<\/td>/)
+  assert.doesNotMatch(html, /20,28\s+MAD|100,01\s+MAD/)
 })

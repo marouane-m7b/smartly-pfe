@@ -19,6 +19,7 @@ Cliquer sur **Soumettre** dans la liste des brouillons pour transmettre une note
 Le dirigeant peut examiner la note, l’approuver ou la refuser en indiquant un motif. Si le salarié a modifié la note depuis son ouverture, la page demande au dirigeant de relire les données à jour. Une note refusée redevient un brouillon lorsque le salarié la corrige.
 Le comptable ouvre **Notes à comptabiliser**, choisit l’entreprise et clique sur **Comptabiliser** pour enregistrer une note approuvée.
 Chaque note reçoit à sa création une référence telle que `NDF-0001`, propre à son entreprise. Relancer le script d’initialisation après la mise à jour pour attribuer une référence aux notes existantes.
+La liste des notes se filtre par statut, catégorie et intervalle de dates (UTC) et affiche vingt notes par page. Le dirigeant et le comptable peuvent ouvrir le **Tableau de bord** de l’entreprise active. Les totaux sont groupés par mois de la note et par catégorie et incluent les notes approuvées déjà comptabilisées.
 
 ## MongoDB en local
 

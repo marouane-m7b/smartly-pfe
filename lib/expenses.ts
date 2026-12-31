@@ -1,5 +1,6 @@
-import { ObjectId, type Db } from 'mongodb'
+import { ObjectId, type Db, type Filter } from 'mongodb'
 import { reserveExpenseReference } from './expense-references.mjs'
+import type { Role } from './session'
 
 export const expenseCategories = ['Transport', 'Repas', 'Hébergement', 'Fournitures', 'Autre'] as const
 
@@ -20,10 +21,13 @@ export const expenseStatuses = {
   comptabilisee: 'Comptabilisée',
 }
 
+type ExpenseStatus = keyof typeof expenseStatuses
+type ExpenseCategory = typeof expenseCategories[number]
+
 export type ExpenseFields = {
   date: Date
   amountInCents: number
-  category: typeof expenseCategories[number]
+  category: ExpenseCategory
   description: string
 }
 
@@ -33,7 +37,7 @@ type ExpenseOwner = {
 }
 
 type StoredExpense = ExpenseFields & ExpenseOwner & {
-  status: keyof typeof expenseStatuses
+  status: ExpenseStatus
   createdAt: Date
   reference?: string
   submittedAt?: Date
@@ -44,15 +48,138 @@ type StoredExpense = ExpenseFields & ExpenseOwner & {
   accountedBy?: string
 }
 
+const expenseFiltersByRole: Record<Role, readonly ExpenseStatus[]> = {
+  salarie: ['brouillon', 'soumise', 'approuvee', 'refusee', 'comptabilisee'],
+  dirigeant: ['soumise', 'approuvee', 'refusee', 'comptabilisee'],
+  comptable: ['approuvee', 'comptabilisee'],
+}
+
 const amountFormat = new Intl.NumberFormat('fr-MA', { style: 'currency', currency: 'MAD', currencyDisplay: 'code' })
 const dateFormat = new Intl.DateTimeFormat('fr-MA', { dateStyle: 'short', timeZone: 'UTC' })
+const monthFormat = new Intl.DateTimeFormat('fr-MA', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
-export function formatExpenseAmount(amountInCents: number) {
-  return amountFormat.format(amountInCents / 100)
+export function formatExpenseAmount(amountInCents: number | bigint) {
+  if (typeof amountInCents === 'number') return amountFormat.format(amountInCents / 100)
+
+  const centsPerDirham = BigInt(100)
+  const fraction = String(amountInCents % centsPerDirham).padStart(2, '0')
+  return amountFormat.formatToParts(amountInCents / centsPerDirham)
+    .map((part) => part.type === 'fraction' ? fraction : part.value)
+    .join('')
 }
 
 export function formatExpenseDate(date: Date) {
   return dateFormat.format(date)
+}
+
+export function formatExpenseMonth(month: string) {
+  return monthFormat.format(new Date(month + '-01T00:00:00Z'))
+}
+
+function parseExpenseDate(value: unknown) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const date = new Date(value + 'T00:00:00Z')
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : null
+}
+
+type ExpenseSearch = {
+  statuses: readonly ExpenseStatus[]
+  defaultStatus: ExpenseStatus | ''
+  status: ExpenseStatus | ''
+  category: ExpenseCategory | ''
+  from: string
+  to: string
+  invalidRange: boolean
+  page: number
+}
+
+export function readExpenseSearch(params: Record<string, string | string[] | undefined>, role: Role): ExpenseSearch {
+  const statuses = expenseFiltersByRole[role]
+  const defaultStatus = role === 'salarie' ? '' : statuses[0]
+  const status = statuses.find((choice) => choice === params.status) ?? defaultStatus
+  const category = expenseCategories.find((choice) => choice === params.category) ?? ''
+  const from = parseExpenseDate(params.from)?.toISOString().slice(0, 10) ?? ''
+  const to = parseExpenseDate(params.to)?.toISOString().slice(0, 10) ?? ''
+  const page = typeof params.page === 'string' && /^\d+$/.test(params.page) ? Number(params.page) : 1
+
+  return {
+    statuses, defaultStatus, status, category, from, to,
+    invalidRange: Boolean(from && to && from > to),
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+  }
+}
+
+type ExpenseScope = ExpenseOwner & { role: Role }
+
+export function expenseListFilter(scope: ExpenseScope, search: ExpenseSearch) {
+  const filter: Filter<StoredExpense> = { organizationId: scope.organizationId }
+  if (scope.role === 'salarie') filter.ownerId = scope.ownerId
+  const allowedStatuses = expenseFiltersByRole[scope.role]
+  if (search.status && allowedStatuses.includes(search.status)) filter.status = search.status
+  else if (scope.role !== 'salarie') filter.status = { $in: allowedStatuses }
+  if (search.category) filter.category = search.category
+
+  const start = parseExpenseDate(search.from)
+  const end = parseExpenseDate(search.to)
+  if (end) end.setUTCDate(end.getUTCDate() + 1)
+  if (start || end) filter.date = { ...(start && { $gte: start }), ...(end && { $lt: end }) }
+  return filter
+}
+
+export async function listExpenses(db: Db, scope: ExpenseScope, search: ExpenseSearch) {
+  if (search.invalidRange) return { expenses: [], total: 0, page: 1, pageCount: 1 }
+
+  const filter = expenseListFilter(scope, search)
+  const collection = db.collection<StoredExpense>('expenses')
+  const pageSize = 20
+  const total = await collection.countDocuments(filter)
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
+  const page = Math.min(search.page, pageCount)
+  const sortField = scope.role === 'dirigeant' && search.status === 'soumise'
+    ? 'submittedAt'
+    : scope.role === 'comptable' && search.status === 'approuvee' ? 'reviewedAt' : 'date'
+  const order = sortField === 'date' ? -1 : 1
+  const expenses = await collection.find(filter)
+    .sort({ [sortField]: order, _id: order })
+    .skip((page - 1) * pageSize)
+    .limit(pageSize)
+    .toArray()
+
+  return { expenses, total, page, pageCount }
+}
+
+export function approvedExpenseTotalsPipeline(organizationId: string) {
+  return [
+    { $match: { organizationId, status: { $in: ['approuvee', 'comptabilisee'] } } },
+    {
+      $group: {
+        _id: { month: { $dateTrunc: { date: '$date', unit: 'month', timezone: 'UTC' } }, category: '$category' },
+        totalInCents: { $sum: { $toLong: '$amountInCents' } },
+      },
+    },
+  ]
+}
+
+export async function approvedExpenseTotals(db: Db, organizationId: string) {
+  const totals = await db.collection<StoredExpense>('expenses').aggregate<{
+    _id: { month: Date; category: ExpenseCategory }
+    totalInCents: bigint
+  }>(approvedExpenseTotalsPipeline(organizationId), { useBigInt64: true }).toArray()
+  const byMonth = new Map<string, bigint>()
+  const byCategory = new Map<ExpenseCategory, bigint>()
+  const zero = BigInt(0)
+  for (const { _id, totalInCents } of totals) {
+    const month = _id.month.toISOString().slice(0, 7)
+    byMonth.set(month, (byMonth.get(month) ?? zero) + totalInCents)
+    byCategory.set(_id.category, (byCategory.get(_id.category) ?? zero) + totalInCents)
+  }
+  return {
+    byMonth: [...byMonth].sort(([a], [b]) => b.localeCompare(a)),
+    byCategory: expenseCategories.flatMap((category) => {
+      const total = byCategory.get(category)
+      return total === undefined ? [] : [{ category, total }]
+    }),
+  }
 }
 
 export function isExpenseEditable(status: StoredExpense['status']) {
@@ -79,9 +206,8 @@ export function readExpenseForm(form: FormData): { fields: ExpenseFields } | { e
     typeof value === 'string' ? value.trim() : '',
   )
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateText)) return { error: 'date' }
-  const date = new Date(dateText + 'T00:00:00Z')
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== dateText) return { error: 'date' }
+  const date = parseExpenseDate(dateText)
+  if (!date) return { error: 'date' }
 
   const amount = /^(\d{1,8})(?:[.,](\d{1,2}))?$/.exec(amountText)
   if (!amount) return { error: 'amount' }
@@ -106,13 +232,6 @@ export async function createExpenseDraft(db: Db, owner: ExpenseOwner, fields: Ex
     createdAt: new Date(),
     revision: 0,
   })
-}
-
-export async function listOwnExpenses(db: Db, owner: ExpenseOwner) {
-  return db.collection<StoredExpense>('expenses')
-    .find({ organizationId: owner.organizationId, ownerId: owner.ownerId })
-    .sort({ date: -1, _id: -1 })
-    .toArray()
 }
 
 export async function getOwnExpense(db: Db, owner: ExpenseOwner, id: string) {
@@ -158,18 +277,6 @@ export async function submitExpense(db: Db, owner: ExpenseOwner, id: string) {
 
   const existing = await collection.findOne(scope, { projection: { _id: 1 } })
   return existing ? 'invalidStatus' : 'missing'
-}
-
-export async function listOrganizationExpenses(
-  db: Db,
-  organizationId: string,
-  status: 'soumise' | 'approuvee',
-) {
-  const sortField = status === 'soumise' ? 'submittedAt' : 'reviewedAt'
-  return db.collection<StoredExpense>('expenses')
-    .find({ organizationId, status })
-    .sort({ [sortField]: 1, _id: 1 })
-    .toArray()
 }
 
 export async function getExpenseForReview(db: Db, organizationId: string, id: string) {
