@@ -16,7 +16,7 @@ export default async function NewContactPage({
     <main>
       <WorkspaceNav section="contacts" role={session.membership.role} />
       <h1>Nouveau contact</h1>
-      <ContactForm action="/contacts/create" submitLabel="Créer le contact" error={erreur} />
+      <ContactForm expectedOrganizationId={session.membership.organizationId} action="/contacts/create" submitLabel="Créer le contact" error={erreur} />
     </main>
   )
 }

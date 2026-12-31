@@ -214,9 +214,10 @@ async function submittedExpense(t) {
   const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 })
   const collection = client.db(process.env.MONGODB_DB).collection('expenses')
   const description = `Note à examiner ${randomUUID()}`
+  let id
   t.after(async () => {
     try {
-      await collection.deleteOne({ description })
+      if (id) await collection.deleteOne({ _id: id })
     } finally {
       await client.close()
     }
@@ -233,6 +234,7 @@ async function submittedExpense(t) {
     createdAt: new Date(),
     submittedAt: new Date(),
   })
+  id = insertedId
   const path = `/notes-de-frais/${insertedId}`
   return { path, read: () => collection.findOne({ _id: insertedId }) }
 }
@@ -326,7 +328,13 @@ test('le refus exige un motif et la correction permet de soumettre un nouveau br
 test('le comptable traite uniquement les notes approuvées de l’entreprise active', async (t) => {
   const tag = randomUUID()
   const client = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5_000 })
-  const expenses = client.db(process.env.MONGODB_DB).collection('expenses')
+  const db = client.db(process.env.MONGODB_DB)
+  const expenses = db.collection('expenses')
+  const companyA = 'account-a-' + tag
+  const companyB = 'account-b-' + tag
+  const companies = [companyA, companyB]
+  const [accountantId, managerId, employeeId] = ['accountant', 'manager', 'employee']
+    .map(role => role + '-' + tag + '@example.test')
   const approvedA = `Approuvée A ${tag}`
   const approvedB = `Approuvée B ${tag}`
   const pendingA = `En attente A ${tag}`
@@ -334,23 +342,32 @@ test('le comptable traite uniquement les notes approuvées de l’entreprise act
   t.after(async () => {
     try {
       await expenses.deleteMany({ description: { $in: descriptions } })
+      await db.collection('organizations').deleteMany({ _id: { $in: companies } })
+      await db.collection('users').deleteMany({ _id: { $in: [accountantId, managerId, employeeId] } })
     } finally {
       await client.close()
     }
   })
 
+  const { passwordHash } = await db.collection('users').findOne({ _id: employeeA })
+  await db.collection('organizations').insertMany(companies.map(_id => ({ _id, name: _id })))
+  await db.collection('users').insertMany([
+    { _id: accountantId, passwordHash, memberships: companies.map(organizationId => ({ organizationId, role: 'comptable' })) },
+    { _id: managerId, passwordHash, memberships: [{ organizationId: companyA, role: 'dirigeant' }] },
+    { _id: employeeId, passwordHash, memberships: [{ organizationId: companyA, role: 'salarie' }] },
+  ])
   const shared = { date: new Date(draft.date), amountInCents: 1999, category: draft.category, createdAt: new Date() }
   const { insertedIds } = await expenses.insertMany([
-    { ...shared, organizationId: 'entreprise-a', ownerId: employeeA, description: approvedA, status: 'approuvee',
+    { ...shared, organizationId: companyA, ownerId: employeeId, description: approvedA, status: 'approuvee',
       reviewedAt: new Date() },
-    { ...shared, organizationId: 'entreprise-b', ownerId: employeeB, description: approvedB, status: 'approuvee',
+    { ...shared, organizationId: companyB, ownerId: employeeB, description: approvedB, status: 'approuvee',
       reviewedAt: new Date() },
-    { ...shared, organizationId: 'entreprise-a', ownerId: employeeA, description: pendingA, status: 'soumise' },
+    { ...shared, organizationId: companyA, ownerId: employeeId, description: pendingA, status: 'soumise' },
   ])
   const accountPath = (id) => `/notes-de-frais/${id}/comptabiliser`
-  const accountant = await login(t, 'comptable@example.test')
-  const manager = await login(t, 'dirigeant-a@example.test')
-  const employee = await login(t, employeeA)
+  const accountant = await login(t, accountantId)
+  const manager = await login(t, managerId)
+  const employee = await login(t, employeeId)
 
   const first = await request('/notes-de-frais', { headers: { cookie: accountant } })
   assert.equal(first.status, 200)
@@ -377,14 +394,14 @@ test('le comptable traite uniquement les notes approuvées de l’entreprise act
   assert.ok(!queueHtml.includes(approvedA))
   const saved = await expenses.findOne({ _id: insertedIds[0] })
   assert.equal(saved.status, 'comptabilisee')
-  assert.equal(saved.accountedBy, 'comptable@example.test')
+  assert.equal(saved.accountedBy, accountantId)
   assert.ok(saved.accountedAt instanceof Date)
   assert.equal(saved.amountInCents, 1999)
   assert.equal((await post(accountPath(insertedIds[0]), {}, accountant)).status, 409)
   const employeePage = await request('/notes-de-frais', { headers: { cookie: employee } })
   assert.ok((await employeePage.text()).includes('<td>Comptabilisée</td>'))
 
-  const changed = await post('/auth/company', { organizationId: 'entreprise-b', returnTo: '/notes-de-frais' }, accountant)
+  const changed = await post('/auth/company', { organizationId: companyB, returnTo: '/notes-de-frais' }, accountant)
   assert.equal(changed.status, 303)
   assert.equal(changed.headers.get('location'), '/notes-de-frais')
   const second = await request('/notes-de-frais', { headers: { cookie: accountant } })

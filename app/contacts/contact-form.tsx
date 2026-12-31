@@ -2,11 +2,13 @@ import { contactErrors, contactSources, type ContactFields } from '../../lib/con
 
 export function ContactForm({
   action,
+  expectedOrganizationId,
   submitLabel,
   error,
   contact,
 }: {
   action: string
+  expectedOrganizationId?: string
   submitLabel: string
   error?: string
   contact?: ContactFields
@@ -19,6 +21,7 @@ export function ContactForm({
     <>
       {message && <p role="alert">{message}</p>}
       <form className="stacked-form" action={action} method="post">
+        {expectedOrganizationId && <input type="hidden" name="expectedOrganizationId" value={expectedOrganizationId} />}
         <label>
           Nom (obligatoire)
           <input name="name" maxLength={120} defaultValue={contact?.name} required />

@@ -13,6 +13,10 @@ export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null)
   if (!form) return redirectAfterPost('/contacts/nouveau?erreur=invalid')
 
+  if (form.get('expectedOrganizationId') !== session.membership.organizationId) {
+    return new Response('L’entreprise active a changé. Revenez aux contacts et vérifiez l’entreprise avant de réessayer.', { status: 409 })
+  }
+
   const input = readContactForm(form)
   if ('error' in input) return redirectAfterPost(`/contacts/nouveau?erreur=${input.error}`)
 

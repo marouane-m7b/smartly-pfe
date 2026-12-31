@@ -127,7 +127,8 @@ test('la création respecte la session, le courriel facultatif et les règles de
   assert.equal(form.status, 200)
   assert.match(await form.text(), /<h1>Nouveau contact<\/h1>/)
   const submit = async (fields, cookie = cookieA) => {
-    const response = await post('/contacts/create', fields, cookie)
+    const expectedOrganizationId = cookie === cookieA ? 'entreprise-a' : 'entreprise-b'
+    const response = await post('/contacts/create', { ...fields, expectedOrganizationId }, cookie)
     assert.equal(response.status, 303)
     return response.headers.get('location')
   }
@@ -278,3 +279,36 @@ test('la recherche combine les filtres et pagine uniquement dans l’entreprise 
     assert.ok(!secondPage.includes(`<td>${name}</td>`))
   }
 })
+
+for (const csv of [false, true]) {
+  test(`changement d’entreprise dans un autre onglet avant ${csv ? 'l’import' : 'la création'}`, async (t) => {
+    const cookie = await login('comptable@example.test')
+    t.after(() => post('/auth/logout', {}, cookie))
+    const name = 'Onglet-' + randomUUID()
+    const client = new MongoClient(process.env.MONGODB_URI)
+    const contacts = client.db(process.env.MONGODB_DB).collection('contacts')
+    t.after(async () => {
+      try { await contacts.deleteMany({ name }) } finally { await client.close() }
+    })
+    const page = await request(csv ? '/contacts/importer' : '/contacts/nouveau', { headers: { cookie } })
+    assert.equal(page.status, 200)
+    const html = await page.text()
+    const send = (expectedOrganizationId) => csv
+      ? request('/contacts/importer/csv', {
+          method: 'POST',
+          headers: { origin: baseUrl.origin, cookie, 'Content-Type': 'text/csv',
+            ...(expectedOrganizationId && { 'X-Expected-Organization': expectedOrganizationId }) },
+          body: 'nom,email,telephone,source,evenement\n' + name + ',,,LinkedIn,',
+        })
+      : post('/contacts/create', { name, ...(expectedOrganizationId && { expectedOrganizationId }) }, cookie)
+    assert.equal((await post('/auth/company', { organizationId: 'entreprise-b' }, cookie)).status, 303)
+    const stale = await send('entreprise-a')
+    assert.equal(stale.status, 409)
+    assert.match(await stale.text(), /entreprise active a changé/)
+    assert.equal((await send()).status, 409)
+    assert.equal(await contacts.countDocuments({ name }), 0)
+    assert.match(html, /name="expectedOrganizationId"[^>]*value="entreprise-a"/)
+    assert.equal((await send('entreprise-b')).status, csv ? 200 : 303)
+    assert.equal((await contacts.findOne({ name })).organizationId, 'entreprise-b')
+  })
+}

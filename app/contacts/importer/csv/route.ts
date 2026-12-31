@@ -9,6 +9,9 @@ export async function POST(request: NextRequest) {
 
   const session = await getSession()
   if (!session) return Response.json({ error: 'Reconnectez-vous pour importer un fichier.' }, { status: 401 })
+  if (request.headers.get('X-Expected-Organization') !== session.membership.organizationId) {
+    return Response.json({ error: 'L’entreprise active a changé. Vérifiez l’entreprise et rouvrez la page d’import.' }, { status: 409 })
+  }
   if (!request.body) return Response.json({ error: 'Sélectionnez un fichier CSV.' }, { status: 400 })
 
   const reader = request.body.getReader()

@@ -13,7 +13,7 @@ export default async function ImportContactsPage() {
       <h1>Importer des contacts</h1>
       <p>En-tête attendu <code>nom,email,telephone,source,evenement</code></p>
       <p>Utilisez la virgule comme séparateur. Maximum de 256 Kio et 2 000 contacts.</p>
-      <ImportForm />
+      <ImportForm organizationId={session.membership.organizationId} />
     </main>
   )
 }

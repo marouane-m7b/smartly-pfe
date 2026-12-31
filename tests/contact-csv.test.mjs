@@ -16,10 +16,10 @@ function request(path, options = {}) {
   })
 }
 
-function upload(body, cookie = '', path = importPath) {
+function upload(body, cookie = '', organizationId = '', path = importPath) {
   return request(path, {
     method: 'POST',
-    headers: { origin: baseUrl.origin, cookie, 'Content-Type': 'text/csv; charset=utf-8' },
+    headers: { origin: baseUrl.origin, cookie, 'X-Expected-Organization': organizationId, 'Content-Type': 'text/csv; charset=utf-8' },
     body,
   })
 }
@@ -73,7 +73,7 @@ test('le CSV du sujet produit un bilan par ligne et peut être réimporté sans 
   assert.equal(page.status, 200)
   assert.match(await page.text(), /<h1>Importer des contacts<\/h1>/)
 
-  const first = await upload(sample, cookieA, `${importPath}?organizationId=${companyB}`)
+  const first = await upload(sample, cookieA, companyA, `${importPath}?organizationId=${companyB}`)
   assert.equal(first.status, 200)
   const report = await first.json()
   assert.deepEqual(report.counts, { created: 3, skipped: 2, rejected: 5 })
@@ -87,7 +87,7 @@ test('le CSV du sujet produit un bilan par ligne et peut être réimporté sans 
   assert.ok(report.rows.every(({ reason }) => reason.length > 0))
   assert.match(report.rows.find(({ line }) => line === 9).reason, /formule/)
 
-  const repeated = await upload(sample, cookieA)
+  const repeated = await upload(sample, cookieA, companyA)
   assert.equal(repeated.status, 200)
   assert.deepEqual((await repeated.json()).counts, { created: 0, skipped: 5, rejected: 5 })
   const saved = await contacts.find({ organizationId: companyA }).sort({ email: 1 }).toArray()
@@ -100,7 +100,7 @@ test('le CSV du sujet produit un bilan par ligne et peut être réimporté sans 
     ],
   )
   assert.equal(await contacts.countDocuments({ organizationId: companyB }), 0)
-  const otherCompany = await upload(sample, cookieB)
+  const otherCompany = await upload(sample, cookieB, companyB)
   assert.deepEqual((await otherCompany.json()).counts, { created: 3, skipped: 2, rejected: 5 })
   assert.equal(await contacts.countDocuments({ organizationId: companyB }), 3)
 })
@@ -111,7 +111,7 @@ test('deux imports simultanés dédupliquent aussi les contacts sans e-mail', as
     + 'Camille,,+212 612-345678,LinkedIn,\r\n'
     + 'Alex,,,Site web,\r\n'
     + 'Champs incomplets,\r\n'
-  const responses = await Promise.all([upload(csv, cookie), upload(csv, cookie)])
+  const responses = await Promise.all([upload(csv, cookie, companyA), upload(csv, cookie, companyA)])
   const reports = await Promise.all(responses.map(async (response) => {
     assert.equal(response.status, 200)
     return response.json()
@@ -122,9 +122,9 @@ test('deux imports simultanés dédupliquent aussi les contacts sans e-mail', as
   assert.equal(await contacts.countDocuments({ organizationId: companyA }), 2)
   assert.equal((await contacts.findOne({ organizationId: companyA, name: 'Camille' })).phone, '+212 612-345678')
 
-  const invalid = await upload('mauvais,en-tête\nAlex,alex@example.test', cookie)
+  const invalid = await upload('mauvais,en-tête\nAlex,alex@example.test', cookie, companyA)
   assert.equal(invalid.status, 400)
-  const oversized = await upload('a'.repeat(256 * 1024 + 1), cookie)
+  const oversized = await upload('a'.repeat(256 * 1024 + 1), cookie, companyA)
   assert.equal(oversized.status, 413)
   assert.equal(await contacts.countDocuments({ organizationId: companyA }), 2)
 })

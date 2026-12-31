@@ -5,14 +5,15 @@ import type { ContactImportReport } from '../../../lib/contact-csv'
 
 const labels = { created: 'Créé', skipped: 'Ignoré', rejected: 'Rejeté' }
 
-export function ImportForm() {
+export function ImportForm({ organizationId }: { organizationId: string }) {
   const [report, setReport] = useState<ContactImportReport | null>(null)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const file = new FormData(event.currentTarget).get('csv')
+    const form = new FormData(event.currentTarget)
+    const file = form.get('csv')
     if (!(file instanceof File) || file.size === 0) {
       setError('Sélectionnez un fichier CSV.')
       return
@@ -24,7 +25,10 @@ export function ImportForm() {
     try {
       const response = await fetch('/contacts/importer/csv', {
         method: 'POST',
-        headers: { 'Content-Type': 'text/csv; charset=utf-8' },
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'X-Expected-Organization': String(form.get('expectedOrganizationId')),
+        },
         body: file,
       })
       const result: ContactImportReport | { error: string } = await response.json()
@@ -40,6 +44,7 @@ export function ImportForm() {
   return (
     <>
       <form className="stacked-form" onSubmit={submit} aria-busy={pending}>
+        <input type="hidden" name="expectedOrganizationId" value={organizationId} />
         <label>
           Fichier CSV encodé en UTF-8
           <input name="csv" type="file" accept=".csv,text/csv" required disabled={pending} />
