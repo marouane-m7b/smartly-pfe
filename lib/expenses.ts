@@ -110,6 +110,7 @@ export function readExpenseSearch(params: Record<string, string | string[] | und
 }
 
 type ExpenseScope = ExpenseOwner & { role: Role }
+export const expensePageSize = 20
 
 export function expenseListFilter(scope: ExpenseScope, search: ExpenseSearch) {
   const filter: Filter<StoredExpense> = { organizationId: scope.organizationId }
@@ -126,23 +127,26 @@ export function expenseListFilter(scope: ExpenseScope, search: ExpenseSearch) {
   return filter
 }
 
+export function expenseListSort(scope: ExpenseScope, search: ExpenseSearch) {
+  const sortField = scope.role === 'dirigeant' && search.status === 'soumise'
+    ? 'submittedAt'
+    : scope.role === 'comptable' && search.status === 'approuvee' ? 'reviewedAt' : 'date'
+  const order: -1 | 1 = sortField === 'date' ? -1 : 1
+  return { [sortField]: order, _id: order }
+}
+
 export async function listExpenses(db: Db, scope: ExpenseScope, search: ExpenseSearch) {
   if (search.invalidRange) return { expenses: [], total: 0, page: 1, pageCount: 1 }
 
   const filter = expenseListFilter(scope, search)
   const collection = db.collection<StoredExpense>('expenses')
-  const pageSize = 20
   const total = await collection.countDocuments(filter)
-  const pageCount = Math.max(1, Math.ceil(total / pageSize))
+  const pageCount = Math.max(1, Math.ceil(total / expensePageSize))
   const page = Math.min(search.page, pageCount)
-  const sortField = scope.role === 'dirigeant' && search.status === 'soumise'
-    ? 'submittedAt'
-    : scope.role === 'comptable' && search.status === 'approuvee' ? 'reviewedAt' : 'date'
-  const order = sortField === 'date' ? -1 : 1
   const expenses = await collection.find(filter)
-    .sort({ [sortField]: order, _id: order })
-    .skip((page - 1) * pageSize)
-    .limit(pageSize)
+    .sort(expenseListSort(scope, search))
+    .skip((page - 1) * expensePageSize)
+    .limit(expensePageSize)
     .toArray()
 
   return { expenses, total, page, pageCount }

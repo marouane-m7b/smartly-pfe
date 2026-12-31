@@ -1,6 +1,7 @@
 import { MongoClient } from 'mongodb'
 import { ensureContactIndexes } from '../lib/contact-indexes.mjs'
 import { prepareExpenseReferences } from '../lib/expense-references.mjs'
+import { ensureExpenseReportingIndexes } from '../lib/expense-reporting-indexes.mjs'
 import { hashPassword } from '../lib/passwords.mjs'
 
 const { MONGODB_URI, MONGODB_DB, DEMO_PASSWORD } = process.env
@@ -38,6 +39,7 @@ try {
   const contactCollection = db.collection('contacts')
   await ensureContactIndexes(contactCollection)
   await prepareExpenseReferences(db)
+  await ensureExpenseReportingIndexes(db)
   await db.collection('sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
 
   for (const { id, name } of companies) {

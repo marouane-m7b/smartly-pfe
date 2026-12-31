@@ -62,3 +62,31 @@ node --env-file=.env.local --test "tests/*.test.mjs"
 ```
 
 Exécuter `npm run build` pour vérifier la compilation de production.
+
+## Mesure des performances sur 50 000 notes
+
+Lancer MongoDB, compiler l’application, puis exécuter le script de mesure.
+
+```sh
+npm run build
+node --env-file=.env.local scripts/benchmark-expenses.mjs
+```
+
+Le script génère 25 000 notes fictives dans chacune de deux entreprises, démarre Next.js en production sur une adresse locale et mesure les réponses HTTP complètes après connexion. Il effectue une requête de préchauffage, puis cinq mesures par page et par phase, avant et après les deux index. La base temporaire est supprimée à la fin. Le script vérifie aussi que les résultats et les totaux au centime sont identiques avant et après indexation.
+
+Mesure sur Windows, AMD Ryzen 7 5700X, 31,9 Gio de RAM, Node.js 24.20.0 et MongoDB 8.0.40 sous Docker. Pour la liste du dirigeant de l’entreprise A, le filtre `Approuvée` + `Transport` + juillet 2026 a trouvé 84 notes, dont 20 affichées. Le tableau de bord regroupait 15 000 notes approuvées ou comptabilisées de l’entreprise A.
+
+| Page | Avant, médiane / maximum (ms) | Après, médiane / maximum (ms) |
+| --- | ---: | ---: |
+| Liste filtrée | 58,3 / 61,2 | 14,6 / 15,7 |
+| Tableau de bord | 62,3 / 63,3 | 47,4 / 48,2 |
+
+### Plans MongoDB avec `explain("executionStats")`
+
+| Requête | Plan avant → après | Documents examinés avant → après | Clés examinées avant → après | Temps MongoDB avant → après (ms) |
+| --- | --- | ---: | ---: | ---: |
+| Liste filtrée | `COLLSCAN + SORT` → `IXSCAN + FETCH + LIMIT` | 50 000 → 20 | 0 → 20 | 16 → 2 |
+| Nombre de résultats | `COLLSCAN + GROUP` → `COUNT_SCAN + GROUP` | 50 000 → 0 | 0 → 84 | 12 → 1 |
+| Tableau de bord | `COLLSCAN + PROJECTION_SIMPLE` → `IXSCAN + PROJECTION_COVERED` | 50 000 → 0 | 0 → 15 002 | 36 → 25 |
+
+L’index de la liste commence par l’entreprise, le statut et la catégorie, puis suit l’ordre de tri par date et identifiant. L’index du tableau de bord contient les champs lus pour le filtre, le regroupement et l’addition. MongoDB peut ainsi lire les clés de l’index sans ouvrir les documents. Les deux maxima HTTP observés après indexation sont inférieurs à 500 ms.
